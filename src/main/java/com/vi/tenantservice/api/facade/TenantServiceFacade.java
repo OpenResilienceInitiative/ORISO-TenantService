@@ -1402,35 +1402,59 @@ public class TenantServiceFacade {
   }
 
   /**
-   * The branding every Träger without its own image or colour inherits (#300, #328). The technical
-   * tenant 0 is the source where it carries a value. On a single-domain installation the platform
-   * admin edits the platform branding on the <em>main tenant</em> instead, which is what Admin →
-   * Appearance shows as inherited; tenant 0 then has no row, no image or no colour. Its image and
-   * colour gaps are filled from there. A fresh installation without any colour stays without one,
-   * so mail keeps its neutral black default (#328, decision 1).
+   * The images every Träger without its own image inherits (#300). On a single-domain installation
+   * the platform admin uploads them on the <em>main tenant</em>, which is what Admin → Appearance
+   * shows as inherited; tenant 0 then has no row or no image. Colours are never inherited here: a
+   * Träger without its own colour keeps none (PlatformLogoFromMainTenantIT), and each consumer
+   * falls back to the platform branding itself.
    */
   private Theming getPlatformTheming(String lang) {
+    return getPlatformTheming(lang, false);
+  }
+
+  /**
+   * The platform branding (#328): images and brand colours (primary, accent, signal). Tenant 0 is
+   * the source where it carries a value; its gaps are filled from the main tenant on a
+   * single-domain installation. A fresh installation without any colour stays without one, so mail
+   * keeps its neutral black default (#328, decision 1).
+   */
+  private Theming getPlatformTheming(String lang, boolean withColours) {
     Theming technical =
         tenantService
             .findRestrictedTenantDataById((long) TECHNICAL_TENANT_ID)
             .map(tenant -> tenantConverter.toRestrictedTenantDTO(tenant, lang).getTheming())
             .orElse(null);
-    if (technical != null && hasAllImagesAndColours(technical)) {
+    if (technical != null && hasAll(technical, withColours)) {
       return technical;
     }
     Theming mainTenantBranding = getMainTenantBranding(lang);
     if (mainTenantBranding == null) {
       return technical;
     }
+    Theming inherited =
+        withColours
+            ? mainTenantBranding
+            : new Theming()
+                .logo(mainTenantBranding.getLogo())
+                .associationLogo(mainTenantBranding.getAssociationLogo())
+                .favicon(mainTenantBranding.getFavicon());
     Theming platform = technical == null ? new Theming() : technical;
-    effectiveThemingApplier.applyTo(platform, mainTenantBranding);
+    effectiveThemingApplier.applyTo(platform, inherited);
     return platform;
   }
 
-  private static boolean hasAllImagesAndColours(Theming theming) {
+  private static boolean hasAll(Theming theming, boolean withColours) {
+    return withColours ? hasAllImagesAndColours(theming) : hasAllImages(theming);
+  }
+
+  private static boolean hasAllImages(Theming theming) {
     return !isBlank(theming.getLogo())
         && !isBlank(theming.getAssociationLogo())
-        && !isBlank(theming.getFavicon())
+        && !isBlank(theming.getFavicon());
+  }
+
+  private static boolean hasAllImagesAndColours(Theming theming) {
+    return hasAllImages(theming)
         && !isBlank(theming.getPrimaryColor())
         && !isBlank(theming.getAccent())
         && !isBlank(theming.getSignal());
@@ -1503,12 +1527,14 @@ public class TenantServiceFacade {
   }
 
   /**
-   * Platform branding for mail and public image routes, see {@link #getPlatformTheming}. It carries
-   * the technical tenant id 0, so consumers treat it as platform branding (platform name, platform
-   * footer links, tenant-less logo route) and never as a Träger.
+   * Platform branding for mail and public image routes, with colours, see {@link
+   * #getPlatformTheming(String, boolean)}. It carries the technical tenant id 0, so consumers treat
+   * it as platform branding (platform name, platform footer links, tenant-less logo route) and
+   * never as a Träger.
    */
   public Optional<RestrictedTenantDTO> getPlatformBrandingTenant() {
-    return Optional.ofNullable(getPlatformTheming(translationService.getCurrentLanguageContext()))
+    return Optional.ofNullable(
+            getPlatformTheming(translationService.getCurrentLanguageContext(), true))
         .map(theming -> new RestrictedTenantDTO().id((long) TECHNICAL_TENANT_ID).theming(theming));
   }
 

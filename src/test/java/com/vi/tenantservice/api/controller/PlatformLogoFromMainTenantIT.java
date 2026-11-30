@@ -217,6 +217,27 @@ class PlatformLogoFromMainTenantIT {
   }
 
   @Test
+  void thePlatformBrandingCarriesTheMainTenantColoursForMail() throws Exception {
+    // #328: mail falls back to the platform branding, which takes the main tenant's colours,
+    // while a Träger lookup keeps inheriting only images (test above).
+    setLogo(2, png("platform-logo"));
+    jdbc.update(
+        "UPDATE TENANT SET theming_primary_color = '#123456', theming_accent = '#abcdef',"
+            + " theming_secondary_color = '#654321' WHERE id = 2");
+    jdbc.update(
+        "UPDATE TENANT SET theming_primary_color = NULL, theming_accent = NULL,"
+            + " theming_secondary_color = NULL WHERE id IN (0, 1)");
+
+    mvc.perform(get("/tenant/public/platform"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(0))
+        .andExpect(jsonPath("$.theming.logo").value(png("platform-logo")))
+        .andExpect(jsonPath("$.theming.primaryColor").value("#123456"))
+        .andExpect(jsonPath("$.theming.accent").value("#abcdef"))
+        .andExpect(jsonPath("$.theming.secondaryColor").doesNotExist());
+  }
+
+  @Test
   void anUnreachableSettingsServiceDegradesToNoInheritanceInsteadOfFailingTheLookup()
       throws Exception {
     setLogo(2, png("platform-logo"));
