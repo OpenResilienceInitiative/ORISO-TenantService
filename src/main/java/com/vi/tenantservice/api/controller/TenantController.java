@@ -818,6 +818,14 @@ public class TenantController implements TenantApi, TenantadminApi {
   }
 
   @Override
+  public ResponseEntity<RestrictedTenantDTO> getPublicPlatformBranding() {
+    return tenantServiceFacade
+        .getPlatformBrandingTenant()
+        .map(ResponseEntity::ok)
+        .orElseGet(() -> ResponseEntity.notFound().build());
+  }
+
+  @Override
   public ResponseEntity<Resource> getPublicBrandingAsset(String asset) {
     return brandingAssetResponse(publicBrandingAssetService.find(asset));
   }

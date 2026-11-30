@@ -598,7 +598,50 @@ class TenantServiceFacadeTest {
     assertThat(platform.getLogo()).isEqualTo("technical-logo");
     assertThat(platform.getFavicon()).isEqualTo("main-icon");
     assertThat(platform.getAssociationLogo()).isEqualTo("main-association");
-    assertThat(platform.getPrimaryColor()).isNull();
+    // #328: a platform colour set on the main tenant is inherited like its images.
+    assertThat(platform.getPrimaryColor()).isEqualTo("#123456");
+  }
+
+  @Test
+  void
+      getPlatformBrandingTenant_Should_inheritTheMainTenantColours_When_theTechnicalTenantHasNoRow() {
+    givenSingleDomainWithMainTenant("app");
+    var main =
+        new Theming()
+            .logo("main-logo")
+            .primaryColor("#a5000a")
+            .accent("#fdeaea")
+            .signal("#b1005e")
+            .secondaryColor("#000000")
+            .assistantName("Main assistant");
+    var mainData = tenantDataWithTheming(main);
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.empty());
+    when(tenantService.findRestrictedTenantDataBySubdomain("app"))
+        .thenReturn(Optional.of(mainData));
+
+    RestrictedTenantDTO platform = tenantServiceFacade.getPlatformBrandingTenant().orElseThrow();
+
+    assertThat(platform.getId()).isZero();
+    assertThat(platform.getTheming().getPrimaryColor()).isEqualTo("#a5000a");
+    assertThat(platform.getTheming().getAccent()).isEqualTo("#fdeaea");
+    assertThat(platform.getTheming().getSignal()).isEqualTo("#b1005e");
+    assertThat(platform.getTheming().getSecondaryColor()).isNull();
+    assertThat(platform.getTheming().getAssistantName()).isNull();
+  }
+
+  @Test
+  void getPlatformBrandingTenant_Should_keepTheTechnicalTenantColour_When_bothHaveOne() {
+    givenSingleDomainWithMainTenant("app");
+    var technicalData = tenantDataWithTheming(new Theming().primaryColor("#00796b"));
+    var mainData = tenantDataWithTheming(new Theming().primaryColor("#a5000a").logo("l"));
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.of(technicalData));
+    when(tenantService.findRestrictedTenantDataBySubdomain("app"))
+        .thenReturn(Optional.of(mainData));
+
+    Theming platform = tenantServiceFacade.getPlatformBrandingTenant().orElseThrow().getTheming();
+
+    assertThat(platform.getPrimaryColor()).isEqualTo("#00796b");
+    assertThat(platform.getLogo()).isEqualTo("l");
   }
 
   @Test

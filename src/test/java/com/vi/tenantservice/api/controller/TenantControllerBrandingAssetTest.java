@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.vi.tenantservice.api.facade.PlatformDpiaMasterDataFacade;
@@ -15,6 +16,8 @@ import com.vi.tenantservice.api.facade.TenantDpaFacade;
 import com.vi.tenantservice.api.facade.TenantLegalDraftFacade;
 import com.vi.tenantservice.api.facade.TenantServiceFacade;
 import com.vi.tenantservice.api.facade.TranslationFacade;
+import com.vi.tenantservice.api.model.RestrictedTenantDTO;
+import com.vi.tenantservice.api.model.Theming;
 import com.vi.tenantservice.api.service.BrandingAssetDecoder.DecodedAsset;
 import com.vi.tenantservice.api.service.DpaSignedNoticeHintService;
 import com.vi.tenantservice.api.service.PublicBrandingAssetService;
@@ -154,5 +157,31 @@ class TenantControllerBrandingAssetTest {
     mockMvc
         .perform(get("/tenant/public/branding/12/smtpPassword"))
         .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void getPublicPlatformBranding_shouldServeThePlatformLogoAndColourAsTenantZero()
+      throws Exception {
+    when(tenantServiceFacade.getPlatformBrandingTenant())
+        .thenReturn(
+            Optional.of(
+                new RestrictedTenantDTO()
+                    .id(0L)
+                    .theming(new Theming().logo("main-logo").primaryColor("#a5000a"))));
+
+    mockMvc
+        .perform(get("/tenant/public/platform"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(0))
+        .andExpect(jsonPath("$.theming.logo").value("main-logo"))
+        .andExpect(jsonPath("$.theming.primaryColor").value("#a5000a"));
+  }
+
+  @Test
+  void getPublicPlatformBranding_shouldAnswerNotFoundWhenNoPlatformBrandingExists()
+      throws Exception {
+    when(tenantServiceFacade.getPlatformBrandingTenant()).thenReturn(Optional.empty());
+
+    mockMvc.perform(get("/tenant/public/platform")).andExpect(status().isNotFound());
   }
 }
