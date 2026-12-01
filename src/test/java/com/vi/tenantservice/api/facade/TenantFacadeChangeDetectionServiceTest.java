@@ -124,6 +124,33 @@ class TenantFacadeChangeDetectionServiceTest {
   }
 
   @Test
+  void determineChangedSettings_Should_DetectTeamChatSwitchedOff_When_StoredValueWasUnset() {
+    // ORISO-Admin#1561: unset reads on, so switching it off is a change.
+    MultilingualTenantDTO sanitizedTenantDTO =
+        new MultilingualTenantDTO().settings(new Settings().featureTeamDiscussionEnabled(false));
+    TenantEntity existingTenant =
+        TenantEntity.builder().settings(convertToJson(TenantSettings.builder().build())).build();
+
+    assertThat(
+            tenantFacadeChangeDetectionService.determineChangedSettings(
+                sanitizedTenantDTO, existingTenant))
+        .containsOnly(FEATURE_TEAM_DISCUSSION_ENABLED);
+  }
+
+  @Test
+  void determineChangedSettings_Should_NotDetectTeamChatChange_When_OmittedAndStoredUnset() {
+    MultilingualTenantDTO sanitizedTenantDTO =
+        new MultilingualTenantDTO().settings(new Settings().featureTeamDiscussionEnabled(true));
+    TenantEntity existingTenant =
+        TenantEntity.builder().settings(convertToJson(TenantSettings.builder().build())).build();
+
+    assertThat(
+            tenantFacadeChangeDetectionService.determineChangedSettings(
+                sanitizedTenantDTO, existingTenant))
+        .doesNotContain(FEATURE_TEAM_DISCUSSION_ENABLED);
+  }
+
+  @Test
   void
       determineChangedSettings_Should_DetectAppointmentFeatureChanges_When_InputDTOContainsDifferentSettingsAsEntity() {
     // given

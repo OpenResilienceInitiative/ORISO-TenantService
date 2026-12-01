@@ -314,7 +314,8 @@ class NewTenantPlatformPresetIT {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.settings.featureGroupChatV2Enabled", is(true)))
         .andExpect(jsonPath("$.settings.featureInternalGroupChatEnabled", is(true)))
-        .andExpect(jsonPath("$.settings.featureTeamDiscussionEnabled", is(false)));
+        // ORISO-Admin#1561: the seeded Träger never stored the team chat switch, so it reads on.
+        .andExpect(jsonPath("$.settings.featureTeamDiscussionEnabled", is(true)));
   }
 
   private void savePlatformPolicies(String policiesJson) throws Exception {

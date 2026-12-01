@@ -122,9 +122,9 @@ public class TenantFacadeChangeDetectionService {
         existingSettingsToCompare.getFeatureSelfHelpGroupsEnabled())) {
       resultList.add(TenantSetting.FEATURE_SELF_HELP_GROUPS_ENABLED);
     }
-    if (isChanged(
-        inputSettings.getFeatureTeamDiscussionEnabled(),
-        existingSettingsToCompare.getFeatureTeamDiscussionEnabled())) {
+    // ORISO-Admin#1561: an omitted team chat switch reads on, like TenantSettings#applyDefaults().
+    if (nullAsTrue(inputSettings.getFeatureTeamDiscussionEnabled())
+        != nullAsTrue(existingSettingsToCompare.getFeatureTeamDiscussionEnabled())) {
       resultList.add(TenantSetting.FEATURE_TEAM_DISCUSSION_ENABLED);
     }
     if (isChanged(
