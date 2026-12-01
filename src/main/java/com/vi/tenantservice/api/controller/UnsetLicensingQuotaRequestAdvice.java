@@ -23,7 +23,10 @@ public class UnsetLicensingQuotaRequestAdvice extends RequestBodyAdviceAdapter {
       MethodParameter methodParameter,
       Type targetType,
       Class<? extends HttpMessageConverter<?>> converterType) {
-    return MultilingualTenantDTO.class.equals(targetType);
+    // Only the update echoes a stored read model; a create must still send a quota it names.
+    return MultilingualTenantDTO.class.equals(targetType)
+        && methodParameter.getMethod() != null
+        && "updateTenant".equals(methodParameter.getMethod().getName());
   }
 
   @Override

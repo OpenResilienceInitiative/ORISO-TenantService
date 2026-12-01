@@ -703,7 +703,7 @@ public class TenantServiceFacade {
         }
         log.info(
             "Creating the missing consulting type of tenant {} to store its settings", tenantId);
-        consultingTypesByTenantId = consultingTypeService.createDefaultConsultingTypes(tenantId);
+        consultingTypesByTenantId = createMissingConsultingType(tenantId);
         if (consultingTypesByTenantId == null) {
           consultingTypesByTenantId =
               consultingTypeService.getConsultingTypesByTenantId(tenantId.intValue());
@@ -728,6 +728,23 @@ public class TenantServiceFacade {
       }
     }
     return Optional.empty();
+  }
+
+  /**
+   * Like a PATCH, a create whose answer is lost or failed upstream may still have happened, so the
+   * outcome is unknown (502). A refusal (4xx) stays what it is.
+   */
+  private FullConsultingTypeResponseDTO createMissingConsultingType(Long tenantId) {
+    try {
+      return consultingTypeService.createDefaultConsultingTypes(tenantId);
+    } catch (ResponseStatusException e) {
+      if (e.getStatusCode().is5xxServerError()) {
+        throw new ConsultingSettingsOutcomeUnknownException(e);
+      }
+      throw e;
+    } catch (RestClientException e) {
+      throw new ConsultingSettingsOutcomeUnknownException(e);
+    }
   }
 
   private static boolean hasAnyExtendedSetting(ConsultingTypePatchDTO extendedSettings) {

@@ -2559,10 +2559,55 @@ class TenantControllerIT {
 
     putTenant1WithExtendedSettings(
             new com.vi.tenantservice.api.model.ConsultingTypePatchDTO().languageFormal(true))
-        .andExpect(status().is5xxServerError());
+        .andExpect(status().isBadGateway());
 
     verify(consultingTypeService).createDefaultConsultingTypes(1L);
     verify(consultingTypeService, org.mockito.Mockito.never()).patchConsultingType(any(), any());
+  }
+
+  /** A lost create response leaves the outcome unknown, like a lost PATCH response: 502. */
+  @Test
+  void updateTenantAnswersBadGatewayWhenTheConsultingTypeCreateIsLost() throws Exception {
+    giveAuthorisationServiceReturnProperAuthoritiesForRole(TENANT_ADMIN);
+    when(consultingTypeService.getConsultingTypesByTenantId(1)).thenReturn(null);
+    when(consultingTypeService.createDefaultConsultingTypes(1L))
+        .thenThrow(new ResourceAccessException("Synthetic CTS create timed out"));
+
+    putTenant1WithExtendedSettings(
+            new com.vi.tenantservice.api.model.ConsultingTypePatchDTO().languageFormal(true))
+        .andExpect(status().isBadGateway());
+
+    verify(consultingTypeService, org.mockito.Mockito.never()).patchConsultingType(any(), any());
+  }
+
+  /** An upstream 5xx on create is equally unconfirmed: 502. */
+  @Test
+  void updateTenantAnswersBadGatewayWhenTheConsultingTypeCreateFailsUpstream() throws Exception {
+    giveAuthorisationServiceReturnProperAuthoritiesForRole(TENANT_ADMIN);
+    when(consultingTypeService.getConsultingTypesByTenantId(1)).thenReturn(null);
+    when(consultingTypeService.createDefaultConsultingTypes(1L))
+        .thenThrow(
+            new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE));
+
+    putTenant1WithExtendedSettings(
+            new com.vi.tenantservice.api.model.ConsultingTypePatchDTO().languageFormal(true))
+        .andExpect(status().isBadGateway());
+  }
+
+  /** A refused create (4xx) stays the refusal it is. */
+  @Test
+  void updateTenantKeepsTheRefusalWhenTheConsultingTypeCreateIsForbidden() throws Exception {
+    giveAuthorisationServiceReturnProperAuthoritiesForRole(TENANT_ADMIN);
+    when(consultingTypeService.getConsultingTypesByTenantId(1)).thenReturn(null);
+    when(consultingTypeService.createDefaultConsultingTypes(1L))
+        .thenThrow(
+            new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN));
+
+    putTenant1WithExtendedSettings(
+            new com.vi.tenantservice.api.model.ConsultingTypePatchDTO().languageFormal(true))
+        .andExpect(status().isForbidden());
   }
 
   private org.springframework.test.web.servlet.ResultActions putTenant1WithExtendedSettings(
