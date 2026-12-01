@@ -14,6 +14,7 @@ import com.vi.tenantservice.api.converter.EffectivePermissionSettingsApplier;
 import com.vi.tenantservice.api.converter.EffectiveThemingApplier;
 import com.vi.tenantservice.api.converter.InheritedBrandingEchoStripper;
 import com.vi.tenantservice.api.converter.TenantConverter;
+import com.vi.tenantservice.api.exception.ConsultingSettingsOutcomeUnknownException;
 import com.vi.tenantservice.api.exception.ConsultingTypeCreationException;
 import com.vi.tenantservice.api.exception.TenantBadRequestException;
 import com.vi.tenantservice.api.exception.TenantIdAllocationConflictException;
@@ -694,6 +695,26 @@ public class TenantServiceFacade {
 
     if (sanitizedTenantDTO.getSettings() != null
         && sanitizedTenantDTO.getSettings().getExtendedSettings() != null) {
+      if (consultingTypesByTenantId == null) {
+        // A-W3: Träger created without a default consulting type have nowhere to store these
+        // settings. Create it on the first save that carries a value, instead of failing.
+        if (!hasAnyExtendedSetting(sanitizedTenantDTO.getSettings().getExtendedSettings())) {
+          return Optional.empty();
+        }
+        log.info(
+            "Creating the missing consulting type of tenant {} to store its settings", tenantId);
+        consultingTypesByTenantId = createMissingConsultingType(tenantId);
+        if (consultingTypesByTenantId == null) {
+          consultingTypesByTenantId =
+              consultingTypeService.getConsultingTypesByTenantId(tenantId.intValue());
+        }
+        if (consultingTypesByTenantId == null) {
+          // The upstream did not confirm a consulting type we could store the settings in.
+          throw new ConsultingSettingsOutcomeUnknownException(
+              new IllegalStateException(
+                  "Consulting type of tenant " + tenantId + " not found after creating it"));
+        }
+      }
       if (extendedTenantSettingsChanged(
           consultingTypesByTenantId, sanitizedTenantDTO.getSettings().getExtendedSettings())) {
         return Optional.ofNullable(
@@ -707,6 +728,34 @@ public class TenantServiceFacade {
       }
     }
     return Optional.empty();
+  }
+
+  /**
+   * Like a PATCH, a create whose answer is lost or failed upstream may still have happened, so the
+   * outcome is unknown (502). A refusal (4xx) stays what it is.
+   */
+  private FullConsultingTypeResponseDTO createMissingConsultingType(Long tenantId) {
+    try {
+      return consultingTypeService.createDefaultConsultingTypes(tenantId);
+    } catch (ResponseStatusException e) {
+      if (e.getStatusCode().is5xxServerError()) {
+        throw new ConsultingSettingsOutcomeUnknownException(e);
+      }
+      throw e;
+    } catch (RestClientException e) {
+      throw new ConsultingSettingsOutcomeUnknownException(e);
+    }
+  }
+
+  private static boolean hasAnyExtendedSetting(ConsultingTypePatchDTO extendedSettings) {
+    var welcomeMessage = extendedSettings.getWelcomeMessage();
+    return extendedSettings.getLanguageFormal() != null
+        || extendedSettings.getIsVideoCallAllowed() != null
+        || extendedSettings.getSendFurtherStepsMessage() != null
+        || extendedSettings.getNotifications() != null
+        || (welcomeMessage != null
+            && (welcomeMessage.getSendWelcomeMessage() != null
+                || welcomeMessage.getWelcomeMessageText() != null));
   }
 
   private boolean extendedTenantSettingsChanged(

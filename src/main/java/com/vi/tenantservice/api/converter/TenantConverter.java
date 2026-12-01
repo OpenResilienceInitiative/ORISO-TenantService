@@ -1265,7 +1265,7 @@ public class TenantConverter {
   }
 
   public Licensing toLicensingDTO(TenantData tenant) {
-    return new Licensing(tenant.getLicensingAllowedNumberOfUsers());
+    return new Licensing().allowedNumberOfUsers(tenant.getLicensingAllowedNumberOfUsers());
   }
 
   private Theming toThemingDTO(TenantRestrictedData tenant) {
