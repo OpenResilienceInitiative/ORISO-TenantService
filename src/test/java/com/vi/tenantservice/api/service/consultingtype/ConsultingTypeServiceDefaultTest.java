@@ -85,4 +85,28 @@ class ConsultingTypeServiceDefaultTest {
     assertThat(sent.getValue().getTenantId()).isEqualTo(8);
     assertThat(sent.getValue().getLanguageFormal()).isTrue();
   }
+
+  /**
+   * The ConsultingTypeService converter dereferences registration.notes, registration
+   * .mandatoryFields and welcomeMessage.welcomeMessageText without null checks, so a default
+   * without them fails every Träger creation with HTTP 500 (E2E J03, 2 Dec).
+   */
+  @Test
+  void sendsEveryRegistrationBlockTheConsultingTypeServiceRequires() {
+    ReflectionTestUtils.setField(service, "defaultConsultingTypesFilePath", "");
+    when(controllerApi.createConsultingType(any()))
+        .thenReturn(new FullConsultingTypeResponseDTO().id(44));
+
+    service.createDefaultConsultingTypes(9L);
+
+    var sent = ArgumentCaptor.forClass(ConsultingTypeDTO.class);
+    verify(controllerApi).createConsultingType(sent.capture());
+    var registration = sent.getValue().getRegistration();
+    assertThat(registration).isNotNull();
+    assertThat(registration.getNotes()).isNotNull();
+    assertThat(registration.getMandatoryFields()).isNotNull();
+    assertThat(registration.getMandatoryFields().getAge()).isFalse();
+    assertThat(registration.getMandatoryFields().getState()).isFalse();
+    assertThat(sent.getValue().getWelcomeMessage().getWelcomeMessageText()).isNotNull();
+  }
 }
