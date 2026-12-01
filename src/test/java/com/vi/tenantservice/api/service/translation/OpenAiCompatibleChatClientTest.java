@@ -67,7 +67,10 @@ class OpenAiCompatibleChatClientTest {
 
   private static TranslationProviderClient client(
       Function<String, TranslationProviderClient> factory) {
-    return factory.apply(wireMock.baseUrl());
+    var client = factory.apply(wireMock.baseUrl());
+    // Rate-limit retries must not make the suite wait for real.
+    ((OpenAiCompatibleChatClient) client).setSleeper(millis -> {});
+    return client;
   }
 
   private static void stubStatus(int status) {
