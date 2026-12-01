@@ -77,4 +77,30 @@ class InheritedBrandingEchoStripperTest {
 
     assertThat(submitted.getPrimaryColor()).isEqualTo("#111111");
   }
+
+  @Test
+  void stripInheritedColours_shouldClearColoursEchoedFromTheMainTenant() {
+    var submitted = new Theming().primaryColor("#a5000a").accent("#fdeaea").signal("#b1005e");
+    var effectivePlatform =
+        new Theming().primaryColor("#a5000a").accent("#fdeaea").signal("#b1005e");
+
+    stripper.stripInheritedColours(submitted, new TenantEntity(), effectivePlatform);
+
+    assertThat(submitted.getPrimaryColor()).isNull();
+    assertThat(submitted.getAccent()).isNull();
+    assertThat(submitted.getSignal()).isNull();
+  }
+
+  @Test
+  void stripInheritedColours_shouldKeepADifferentOrAlreadyOwnColour() {
+    var submitted = new Theming().primaryColor("#00796b").accent("#fdeaea");
+    var existing = new TenantEntity();
+    existing.setThemingAccent("#fdeaea");
+    var effectivePlatform = new Theming().primaryColor("#a5000a").accent("#fdeaea");
+
+    stripper.stripInheritedColours(submitted, existing, effectivePlatform);
+
+    assertThat(submitted.getPrimaryColor()).isEqualTo("#00796b");
+    assertThat(submitted.getAccent()).isEqualTo("#fdeaea");
+  }
 }

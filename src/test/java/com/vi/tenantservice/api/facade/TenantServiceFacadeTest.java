@@ -630,6 +630,51 @@ class TenantServiceFacadeTest {
   }
 
   @Test
+  void getPlatformBrandingTenant_Should_fillAColourGap_When_theTechnicalTenantHasAllImages() {
+    givenSingleDomainWithMainTenant("app");
+    var technical =
+        new Theming()
+            .logo("technical-logo")
+            .favicon("technical-icon")
+            .associationLogo("technical-association")
+            .primaryColor("#00796b")
+            .accent("#e0f2f1");
+    var main =
+        new Theming()
+            .logo("main-logo")
+            .favicon("main-icon")
+            .associationLogo("main-association")
+            .primaryColor("#a5000a")
+            .accent("#fdeaea")
+            .signal("#b1005e");
+    var technicalData = tenantDataWithTheming(technical);
+    var mainData = tenantDataWithTheming(main);
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.of(technicalData));
+    when(tenantService.findRestrictedTenantDataBySubdomain("app"))
+        .thenReturn(Optional.of(mainData));
+
+    Theming platform = tenantServiceFacade.getPlatformBrandingTenant().orElseThrow().getTheming();
+
+    assertThat(platform.getSignal()).isEqualTo("#b1005e");
+    assertThat(platform.getPrimaryColor()).isEqualTo("#00796b");
+    assertThat(platform.getAccent()).isEqualTo("#e0f2f1");
+    assertThat(platform.getLogo()).isEqualTo("technical-logo");
+    assertThat(platform.getFavicon()).isEqualTo("technical-icon");
+    assertThat(platform.getAssociationLogo()).isEqualTo("technical-association");
+  }
+
+  @Test
+  void getPlatformBrandingTenant_Should_beAbsent_When_neitherTenantHasAnImageOrColour() {
+    givenSingleDomainWithMainTenant("app");
+    var mainData = tenantDataWithTheming(new Theming().secondaryColor("#000000"));
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.empty());
+    when(tenantService.findRestrictedTenantDataBySubdomain("app"))
+        .thenReturn(Optional.of(mainData));
+
+    assertThat(tenantServiceFacade.getPlatformBrandingTenant()).isEmpty();
+  }
+
+  @Test
   void getPlatformBrandingTenant_Should_keepTheTechnicalTenantColour_When_bothHaveOne() {
     givenSingleDomainWithMainTenant("app");
     var technicalData = tenantDataWithTheming(new Theming().primaryColor("#00796b"));

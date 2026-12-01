@@ -3,6 +3,7 @@ package com.vi.tenantservice.api.validation;
 import com.vi.tenantservice.api.exception.TenantValidationException;
 import com.vi.tenantservice.api.exception.httpresponse.HttpStatusExceptionReason;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
@@ -26,6 +27,13 @@ public class SubdomainValidator {
 
   /** Mirrors {@code SUBDOMAIN_PATTERN} in {@code isValidSubdomain.ts}. */
   static final Pattern SUBDOMAIN_PATTERN = Pattern.compile("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$");
+
+  /**
+   * Literal segments under {@code /tenant/public/}. Each route wins over {@code
+   * /tenant/public/{subdomain}}, so a tenant with one of these subdomains could never be looked up
+   * by subdomain. Only new values are refused; see {@link #validateOnUpdate}.
+   */
+  static final Set<String> RESERVED_SUBDOMAINS = Set.of("platform", "ids", "single", "dpia");
 
   /** A new tenant has no history to protect, so its subdomain is always checked. */
   public void validateOnCreate(String subdomain) {
@@ -55,6 +63,9 @@ public class SubdomainValidator {
       return;
     }
     if (!SUBDOMAIN_PATTERN.matcher(subdomain).matches()) {
+      throw new TenantValidationException(HttpStatusExceptionReason.SUBDOMAIN_INVALID);
+    }
+    if (RESERVED_SUBDOMAINS.contains(subdomain)) {
       throw new TenantValidationException(HttpStatusExceptionReason.SUBDOMAIN_INVALID);
     }
   }

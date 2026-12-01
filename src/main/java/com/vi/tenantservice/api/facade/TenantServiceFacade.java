@@ -728,6 +728,10 @@ public class TenantServiceFacade {
               platform ->
                   inheritedBrandingEchoStripper.strip(
                       sanitizedTenantDTO.getTheming(), existingTenantEntity, platform));
+      inheritedBrandingEchoStripper.stripInheritedColours(
+          sanitizedTenantDTO.getTheming(),
+          existingTenantEntity,
+          getPlatformTheming(translationService.getCurrentLanguageContext()));
     }
     tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
         sanitizedTenantDTO, existingTenantEntity);
@@ -1427,6 +1431,16 @@ public class TenantServiceFacade {
     return platform;
   }
 
+  /** Image-only and colour-only platform branding both count; an empty theme does not. */
+  private static boolean hasAnyImageOrColour(Theming theming) {
+    return !isBlank(theming.getLogo())
+        || !isBlank(theming.getAssociationLogo())
+        || !isBlank(theming.getFavicon())
+        || !isBlank(theming.getPrimaryColor())
+        || !isBlank(theming.getAccent())
+        || !isBlank(theming.getSignal());
+  }
+
   private static boolean hasAllImagesAndColours(Theming theming) {
     return !isBlank(theming.getLogo())
         && !isBlank(theming.getAssociationLogo())
@@ -1509,6 +1523,7 @@ public class TenantServiceFacade {
    */
   public Optional<RestrictedTenantDTO> getPlatformBrandingTenant() {
     return Optional.ofNullable(getPlatformTheming(translationService.getCurrentLanguageContext()))
+        .filter(TenantServiceFacade::hasAnyImageOrColour)
         .map(theming -> new RestrictedTenantDTO().id((long) TECHNICAL_TENANT_ID).theming(theming));
   }
 
