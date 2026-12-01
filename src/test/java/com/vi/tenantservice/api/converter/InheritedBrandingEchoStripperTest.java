@@ -103,4 +103,22 @@ class InheritedBrandingEchoStripperTest {
     assertThat(submitted.getPrimaryColor()).isEqualTo("#00796b");
     assertThat(submitted.getAccent()).isEqualTo("#fdeaea");
   }
+
+  @Test
+  void strip_shouldNotMaterializeInheritedAvatarSetsButKeepAnOwnChoice() {
+    var submitted =
+        new Theming()
+            .avatarSetAskers(Theming.AvatarSetAskersEnum.GEOMETRY)
+            .avatarSetCounsellors(Theming.AvatarSetCounsellorsEnum.INITIALS);
+    var existing = new TenantEntity();
+    var platform = new TenantEntity();
+    platform.setThemingAvatarSetAskers("geometry");
+    platform.setThemingAvatarSetCounsellors("persons");
+
+    stripper.strip(submitted, existing, platform);
+
+    assertThat(submitted.getAvatarSetAskers()).isNull();
+    assertThat(submitted.getAvatarSetCounsellors())
+        .isEqualTo(Theming.AvatarSetCounsellorsEnum.INITIALS);
+  }
 }

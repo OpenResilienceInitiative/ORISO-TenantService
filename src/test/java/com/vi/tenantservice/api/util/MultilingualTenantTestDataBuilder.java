@@ -227,6 +227,16 @@ public class MultilingualTenantTestDataBuilder {
    * {@code accent} the light accent (ORISO-TenantService#154).
    */
   /** Theming carrying a chosen login stage effect (#154 follow-up). */
+  /** Theming carrying the chosen avatar sets (ORISO-Admin#1527). */
+  public MultilingualTenantTestDataBuilder withThemingAvatarSets(
+      Theming.AvatarSetAskersEnum askers, Theming.AvatarSetCounsellorsEnum counsellors) {
+    Theming theming =
+        tenantMultilingualDTO.getTheming() == null ? theming() : tenantMultilingualDTO.getTheming();
+    tenantMultilingualDTO.setTheming(
+        theming.avatarSetAskers(askers).avatarSetCounsellors(counsellors));
+    return this;
+  }
+
   public MultilingualTenantTestDataBuilder withThemingLoginEffect(
       Theming.LoginEffectEnum loginEffect) {
     Theming theming =

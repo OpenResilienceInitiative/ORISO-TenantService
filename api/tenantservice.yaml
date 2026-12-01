@@ -2675,6 +2675,26 @@ components:
             Optional signal/attention colour of the tenant seed set (errors, warnings,
             destructive actions). Persisted so nothing the Admin panel submits is silently
             dropped; may be null when the tenant has never configured one.
+        avatarSetAskers:
+          type: string
+          enum: [animals, geometry, persons]
+          example: "geometry"
+          description: >-
+            ORISO-Admin#1527. Which avatar set advice seekers and guests get for new
+            pseudonyms; their name follows the set ("freundliche Katze Mika",
+            "Blauer Kreis 482", "Blaue Mika 482"). Existing pseudonyms are never renamed.
+            Null means this tenant never chose one and follows the platform tenant (in the
+            public, effective theming the platform value is already filled in); null on the
+            platform too reads as `animals`, which is what every tenant shows today.
+        avatarSetCounsellors:
+          type: string
+          enum: [animals, geometry, persons, initials]
+          example: "initials"
+          description: >-
+            ORISO-Admin#1527. Which avatar set counsellors pick their profile motif from;
+            `initials` offers no motif at all. A counsellor whose stored motif is not in the
+            chosen set shows initials until they pick again. Null inherits exactly like
+            `avatarSetAskers`.
     Content:
       type: object
       required:

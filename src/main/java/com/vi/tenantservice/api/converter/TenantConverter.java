@@ -453,7 +453,16 @@ public class TenantConverter {
           .themingLoginEffect(
               tenantDTO.getTheming().getLoginEffect() == null
                   ? null
-                  : tenantDTO.getTheming().getLoginEffect().getValue());
+                  : tenantDTO.getTheming().getLoginEffect().getValue())
+          // Stored as the set name; null stays null and follows the platform choice.
+          .themingAvatarSetAskers(
+              tenantDTO.getTheming().getAvatarSetAskers() == null
+                  ? null
+                  : tenantDTO.getTheming().getAvatarSetAskers().getValue())
+          .themingAvatarSetCounsellors(
+              tenantDTO.getTheming().getAvatarSetCounsellors() == null
+                  ? null
+                  : tenantDTO.getTheming().getAvatarSetCounsellors().getValue());
     }
   }
 
@@ -1270,7 +1279,30 @@ public class TenantConverter {
         .secondaryColor(tenant.getThemingSecondaryColor())
         .accent(tenant.getThemingAccent())
         .signal(tenant.getThemingSignal())
-        .loginEffect(toLoginEffect(tenant.getThemingLoginEffect()));
+        .loginEffect(toLoginEffect(tenant.getThemingLoginEffect()))
+        .avatarSetAskers(
+            toAvatarSet(tenant.getThemingAvatarSetAskers(), Theming.AvatarSetAskersEnum::fromValue))
+        .avatarSetCounsellors(
+            toAvatarSet(
+                tenant.getThemingAvatarSetCounsellors(),
+                Theming.AvatarSetCounsellorsEnum::fromValue));
+  }
+
+  /**
+   * Unlike the login effect, an unset avatar set stays null in the API: null is what lets a Träger
+   * follow the platform choice (see {@code EffectiveThemingApplier}). An unknown stored name reads
+   * as unset too, so a hand-edited row never breaks a profile picture.
+   */
+  private <T> T toAvatarSet(String stored, java.util.function.Function<String, T> parse) {
+    if (stored == null) {
+      return null;
+    }
+    try {
+      return parse.apply(stored);
+    } catch (IllegalArgumentException e) {
+      log.warn("Unknown theming avatar set '{}' stored; reading it as unset", stored);
+      return null;
+    }
   }
 
   /**

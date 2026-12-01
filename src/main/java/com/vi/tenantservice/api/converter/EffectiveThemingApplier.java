@@ -28,6 +28,8 @@ public class EffectiveThemingApplier {
     inheritString(tenant, platform, Theming::getAccent, Theming::setAccent);
     inheritString(tenant, platform, Theming::getSecondaryColor, Theming::setSecondaryColor);
     inherit(tenant, platform, Theming::getLoginEffect, Theming::setLoginEffect);
+    inherit(tenant, platform, Theming::getAvatarSetAskers, Theming::setAvatarSetAskers);
+    inherit(tenant, platform, Theming::getAvatarSetCounsellors, Theming::setAvatarSetCounsellors);
     inheritString(tenant, platform, Theming::getSignal, Theming::setSignal);
   }
 

@@ -147,6 +147,18 @@ final class AppearanceLockedFields {
         "theming.loginEffect",
         theming.getLoginEffect().getValue(),
         effectiveLoginEffect(existing.getThemingLoginEffect()).getValue());
+    differs(
+        changed,
+        "theming.avatarSetAskers",
+        theming.getAvatarSetAskers() == null ? null : theming.getAvatarSetAskers().getValue(),
+        existing.getThemingAvatarSetAskers());
+    differs(
+        changed,
+        "theming.avatarSetCounsellors",
+        theming.getAvatarSetCounsellors() == null
+            ? null
+            : theming.getAvatarSetCounsellors().getValue(),
+        existing.getThemingAvatarSetCounsellors());
     return changed;
   }
 
@@ -157,8 +169,29 @@ final class AppearanceLockedFields {
     if (theming.getAssistantIcon() == null) {
       theming.setAssistantIcon(existing.getThemingAssistantIcon());
     }
+    // ORISO-Admin#1527: an Admin built before the avatar sets never sends them.
+    if (theming.getAvatarSetAskers() == null && existing.getThemingAvatarSetAskers() != null) {
+      theming.setAvatarSetAskers(
+          parseOrNull(
+              existing.getThemingAvatarSetAskers(), Theming.AvatarSetAskersEnum::fromValue));
+    }
+    if (theming.getAvatarSetCounsellors() == null
+        && existing.getThemingAvatarSetCounsellors() != null) {
+      theming.setAvatarSetCounsellors(
+          parseOrNull(
+              existing.getThemingAvatarSetCounsellors(),
+              Theming.AvatarSetCounsellorsEnum::fromValue));
+    }
     if (theming.getLoginEffect() == null) {
       theming.setLoginEffect(effectiveLoginEffect(existing.getThemingLoginEffect()));
+    }
+  }
+
+  private static <T> T parseOrNull(String stored, java.util.function.Function<String, T> parse) {
+    try {
+      return parse.apply(stored);
+    } catch (IllegalArgumentException e) {
+      return null;
     }
   }
 

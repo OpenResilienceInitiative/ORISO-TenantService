@@ -68,6 +68,18 @@ public class InheritedBrandingEchoStripper {
         platform.getThemingSignal(),
         Theming::getSignal,
         Theming::setSignal);
+    stripEcho(
+        submitted,
+        existing.getThemingAvatarSetAskers(),
+        platform.getThemingAvatarSetAskers(),
+        t -> t.getAvatarSetAskers() == null ? null : t.getAvatarSetAskers().getValue(),
+        (t, v) -> t.setAvatarSetAskers(null));
+    stripEcho(
+        submitted,
+        existing.getThemingAvatarSetCounsellors(),
+        platform.getThemingAvatarSetCounsellors(),
+        t -> t.getAvatarSetCounsellors() == null ? null : t.getAvatarSetCounsellors().getValue(),
+        (t, v) -> t.setAvatarSetCounsellors(null));
   }
 
   /**

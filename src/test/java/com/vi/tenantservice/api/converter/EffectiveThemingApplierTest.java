@@ -56,4 +56,19 @@ class EffectiveThemingApplierTest {
     assertThat(tenant.getLogo()).isEqualTo("platform-logo");
     assertThat(tenant.getFavicon()).isEqualTo("platform-favicon");
   }
+
+  @Test
+  void applyTo_shouldInheritThePlatformAvatarSetsUnlessTheTraegerChoseItsOwn() {
+    var platform =
+        new Theming()
+            .avatarSetAskers(Theming.AvatarSetAskersEnum.GEOMETRY)
+            .avatarSetCounsellors(Theming.AvatarSetCounsellorsEnum.PERSONS);
+    var tenant = new Theming().avatarSetCounsellors(Theming.AvatarSetCounsellorsEnum.INITIALS);
+
+    applier.applyTo(tenant, platform);
+
+    assertThat(tenant.getAvatarSetAskers()).isEqualTo(Theming.AvatarSetAskersEnum.GEOMETRY);
+    assertThat(tenant.getAvatarSetCounsellors())
+        .isEqualTo(Theming.AvatarSetCounsellorsEnum.INITIALS);
+  }
 }
