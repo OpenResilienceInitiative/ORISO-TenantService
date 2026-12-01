@@ -34,6 +34,7 @@ import com.vi.tenantservice.api.model.OnboardingDpaAcceptanceDTO;
 import com.vi.tenantservice.api.model.RestrictedTenantDTO;
 import com.vi.tenantservice.api.model.Settings;
 import com.vi.tenantservice.api.model.TenantAdminControls;
+import com.vi.tenantservice.api.model.TenantApprovalDTO;
 import com.vi.tenantservice.api.model.TenantDTO;
 import com.vi.tenantservice.api.model.TenantData;
 import com.vi.tenantservice.api.model.TenantEntity;
@@ -213,6 +214,9 @@ public class TenantServiceFacade {
       creationContext.validateConfiguration();
     }
     String reservationToken = tenantDTO.getTenantIdReservationToken();
+    // T-W12: a Träger from public onboarding waits for the platform operator's approval.
+    entity.setApproved(
+        reservationToken == null || tenantFacadeAuthorisationService.isPlatformAdministrator());
     TenantEntity createdTenant = createWithIdAllocationRetry(entity, reservationToken);
     try {
       createDefaultConsultingTypeSettings(createdTenant);
@@ -475,6 +479,12 @@ public class TenantServiceFacade {
       throw new TenantValidationException(
           HttpStatusExceptionReason.SUBDOMAIN_IN_REQUEST_BODY_NOT_EQUAL_TO_SUBDOMAIN_IN_URL);
     }
+  }
+
+  public TenantApprovalDTO updatePlatformApproval(Long id, boolean approved) {
+    tenantFacadeAuthorisationService.assertCanApproveTenant();
+    var saved = tenantService.updatePlatformApproval(id, approved);
+    return new TenantApprovalDTO(saved.getId(), saved.getApproved());
   }
 
   public TenantOperationalStatusDTO updateOperationalStatus(Long id, boolean active) {
@@ -1811,6 +1821,7 @@ public class TenantServiceFacade {
     map.put("id", tenantData.getId());
     map.put("name", tenantData.getName());
     map.put("active", tenantData.getActive());
+    map.put("approved", tenantData.getApproved());
     map.put("subdomain", tenantData.getSubdomain());
     map.put("beraterCount", tenantData.getLicensingAllowedNumberOfUsers());
     List<AdminResponseDTO> tenantAdmins = new ArrayList<>();

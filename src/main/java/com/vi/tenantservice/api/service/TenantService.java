@@ -107,6 +107,25 @@ public class TenantService {
     return existingTenantId != null && !existingTenantId.equals(tenantEntity.getId());
   }
 
+  /** Platform approval (T-W12). A Träger marked for deletion cannot be approved (409). */
+  @Transactional
+  public TenantEntity updatePlatformApproval(Long id, boolean approved) {
+    if (tenantRepository.updatePlatformApproval(id, approved, LocalDateTime.now(ZoneOffset.UTC))
+        == 0) {
+      var tenant =
+          tenantRepository
+              .findById(id)
+              .orElseThrow(() -> new TenantNotFoundException("Tenant not found: " + id));
+      if (tenant.getDeleteDate() != null) {
+        throw new TenantValidationException(TENANT_MARKED_FOR_DELETION);
+      }
+      throw new TenantNotFoundException("Tenant not found: " + id);
+    }
+    return tenantRepository
+        .findById(id)
+        .orElseThrow(() -> new TenantNotFoundException("Tenant not found: " + id));
+  }
+
   /**
    * Switches a Träger on or off. A Träger marked for deletion stays off (ORISO-Admin#1525): its
    * accounts are already being deleted, so switching it on again is refused with 409.
