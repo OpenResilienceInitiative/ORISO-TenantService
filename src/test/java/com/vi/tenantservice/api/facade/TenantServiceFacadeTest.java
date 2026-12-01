@@ -1231,6 +1231,25 @@ class TenantServiceFacadeTest {
     verify(tenantService).update(tenantEntity);
   }
 
+  @Test
+  void updateTenant_Should_notReadThePlatformTheming_When_noThemeIsSubmitted() {
+    // given: a metadata-only save; unreadable tenant-0 settings must not be able to reject it.
+    sanitizedTenantDTO.setTheming(null);
+    when(tenantInputSanitizer.sanitize(tenantMultilingualDTO)).thenReturn(sanitizedTenantDTO);
+    when(tenantService.findTenantById(ID)).thenReturn(Optional.of(tenantEntity));
+    when(converter.toEntity(tenantEntity, sanitizedTenantDTO)).thenReturn(tenantEntity);
+    givenConsultingTypeReturnsConsultingTypeByTenantId();
+    when(tenantService.update(tenantEntity)).thenReturn(tenantEntity);
+    when(converter.toMultilingualDTO(tenantEntity)).thenReturn(sanitizedTenantDTO);
+
+    // when
+    tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
+
+    // then
+    verify(tenantService, never()).findRestrictedTenantDataById(0L);
+    verify(tenantService).update(tenantEntity);
+  }
+
   private void givenConsultingTypeReturnsConsultingTypeByTenantId() {
 
     when(consultingTypeService.getConsultingTypesByTenantId(ID.intValue()))

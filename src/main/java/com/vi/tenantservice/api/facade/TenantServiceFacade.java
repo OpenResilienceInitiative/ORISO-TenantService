@@ -728,10 +728,13 @@ public class TenantServiceFacade {
               platform ->
                   inheritedBrandingEchoStripper.strip(
                       sanitizedTenantDTO.getTheming(), existingTenantEntity, platform));
-      inheritedBrandingEchoStripper.stripInheritedColours(
-          sanitizedTenantDTO.getTheming(),
-          existingTenantEntity,
-          getPlatformTheming(translationService.getCurrentLanguageContext()));
+      // Only a submitted theme needs the platform colours; metadata-only updates skip the lookup.
+      if (sanitizedTenantDTO.getTheming() != null) {
+        inheritedBrandingEchoStripper.stripInheritedColours(
+            sanitizedTenantDTO.getTheming(),
+            existingTenantEntity,
+            getPlatformTheming(translationService.getCurrentLanguageContext()));
+      }
     }
     tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
         sanitizedTenantDTO, existingTenantEntity);
