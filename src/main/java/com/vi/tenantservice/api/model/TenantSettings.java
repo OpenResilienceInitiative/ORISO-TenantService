@@ -188,7 +188,10 @@ public class TenantSettings {
               Map.entry("featureDemographicsEnabled", false),
               Map.entry("featureAppointmentsEnabled", false),
               Map.entry("featureGroupChatV2Enabled", false),
-              Map.entry("featureTeamDiscussionEnabled", false),
+              // ORISO-Admin#1561: the team chat is on unless a level switched it off, the same
+              // default as PermissionFeature.TEAM_DISCUSSION and the UserService gate. A stored
+              // value (true or false) is kept as it is.
+              Map.entry("featureTeamDiscussionEnabled", true),
               Map.entry("featureToolsEnabled", false),
               Map.entry("featureAgencyLinkLabelEnabled", true),
               Map.entry("featureAnonymousChatEnabled", true),

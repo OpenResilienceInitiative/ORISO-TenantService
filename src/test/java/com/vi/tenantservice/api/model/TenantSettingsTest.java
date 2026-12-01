@@ -31,6 +31,32 @@ class TenantSettingsTest {
   }
 
   @Test
+  void applyDefaults_should_switchTheTeamChatOn_whenNoValueWasStored() {
+    // ORISO-Admin#1561: one default for the whole cascade. The policy view already reads an unset
+    // Träger switch as on; the settings the backend gates read must say the same.
+    var settings = JsonConverter.convertFromJson("{}").applyDefaults();
+
+    assertThat(settings.getFeatureTeamDiscussionEnabled()).isTrue();
+    assertThat(TenantSettings.getBooleanFieldDefaults().get("featureTeamDiscussionEnabled"))
+        .isTrue();
+  }
+
+  @Test
+  void applyDefaults_should_keepAStoredTeamChatValue() {
+    // ORISO-Admin#1561: a Träger that switched the team chat off keeps it off.
+    assertThat(
+            JsonConverter.convertFromJson("{\"featureTeamDiscussionEnabled\":false}")
+                .applyDefaults()
+                .getFeatureTeamDiscussionEnabled())
+        .isFalse();
+    assertThat(
+            JsonConverter.convertFromJson("{\"featureTeamDiscussionEnabled\":true}")
+                .applyDefaults()
+                .getFeatureTeamDiscussionEnabled())
+        .isTrue();
+  }
+
+  @Test
   void applyDefaults_should_translateLegacyAttachmentUploadDisabled_toMediaUploadOff() {
     var settings =
         JsonConverter.convertFromJson("{\"featureAttachmentUploadDisabled\": true}")
