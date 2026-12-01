@@ -70,13 +70,14 @@ public class InheritedBrandingEchoStripper {
         Theming::setSignal);
     stripEcho(
         submitted,
-        existing.getThemingAvatarSetAskers(),
+        // an unknown stored name reads as unset, so it counts as missing here too
+        AvatarSetFields.knownAskers(existing),
         platform.getThemingAvatarSetAskers(),
         t -> t.getAvatarSetAskers() == null ? null : t.getAvatarSetAskers().getValue(),
         (t, v) -> t.setAvatarSetAskers(null));
     stripEcho(
         submitted,
-        existing.getThemingAvatarSetCounsellors(),
+        AvatarSetFields.knownCounsellors(existing),
         platform.getThemingAvatarSetCounsellors(),
         t -> t.getAvatarSetCounsellors() == null ? null : t.getAvatarSetCounsellors().getValue(),
         (t, v) -> t.setAvatarSetCounsellors(null));

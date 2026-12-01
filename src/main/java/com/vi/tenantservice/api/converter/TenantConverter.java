@@ -1280,30 +1280,13 @@ public class TenantConverter {
         .accent(tenant.getThemingAccent())
         .signal(tenant.getThemingSignal())
         .loginEffect(toLoginEffect(tenant.getThemingLoginEffect()))
-        .avatarSetAskers(
-            toAvatarSet(tenant.getThemingAvatarSetAskers(), Theming.AvatarSetAskersEnum::fromValue))
-        .avatarSetCounsellors(
-            toAvatarSet(
-                tenant.getThemingAvatarSetCounsellors(),
-                Theming.AvatarSetCounsellorsEnum::fromValue));
+        .avatarSetAskers(AvatarSetFields.askers(tenant.getThemingAvatarSetAskers()))
+        .avatarSetCounsellors(AvatarSetFields.counsellors(tenant.getThemingAvatarSetCounsellors()));
   }
 
-  /**
-   * Unlike the login effect, an unset avatar set stays null in the API: null is what lets a Träger
-   * follow the platform choice (see {@code EffectiveThemingApplier}). An unknown stored name reads
-   * as unset too, so a hand-edited row never breaks a profile picture.
-   */
-  private <T> T toAvatarSet(String stored, java.util.function.Function<String, T> parse) {
-    if (stored == null) {
-      return null;
-    }
-    try {
-      return parse.apply(stored);
-    } catch (IllegalArgumentException e) {
-      log.warn("Unknown theming avatar set '{}' stored; reading it as unset", stored);
-      return null;
-    }
-  }
+  // Unlike the login effect, an unset avatar set stays null in the API: null is what lets a Träger
+  // follow the platform choice (EffectiveThemingApplier). AvatarSetFields reads an unknown stored
+  // name as unset too, so a hand-edited row never breaks a profile picture.
 
   /**
    * A stored value that no longer maps to a known effect must not break the login screen: an

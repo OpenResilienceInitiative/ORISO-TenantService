@@ -1251,6 +1251,49 @@ class TenantServiceFacadeTest {
     verify(tenantService).update(tenantEntity);
   }
 
+  @Test
+  void updateTenant_Should_keepStoredAvatarSets_When_anyAdminLeavesThemOut() {
+    // ORISO-Admin#1527 review: an Admin built before the avatar sets never sends them. On every
+    // update path (platform admin, permitted Träger admin, restricted Träger admin) that save must
+    // keep the stored choice instead of clearing it.
+    tenantEntity.setThemingAvatarSetAskers("persons");
+    tenantEntity.setThemingAvatarSetCounsellors("initials");
+    sanitizedTenantDTO.setTheming(new Theming().primaryColor("#111111"));
+    givenAnUpdateOf(tenantEntity);
+
+    tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
+
+    assertThat(sanitizedTenantDTO.getTheming().getAvatarSetAskers())
+        .isEqualTo(Theming.AvatarSetAskersEnum.PERSONS);
+    assertThat(sanitizedTenantDTO.getTheming().getAvatarSetCounsellors())
+        .isEqualTo(Theming.AvatarSetCounsellorsEnum.INITIALS);
+  }
+
+  @Test
+  void updateTenant_Should_keepAnExplicitAvatarSet_And_notRestoreAnUnknownStoredOne() {
+    tenantEntity.setThemingAvatarSetAskers("persons");
+    tenantEntity.setThemingAvatarSetCounsellors("dinosaurs");
+    sanitizedTenantDTO.setTheming(
+        new Theming().avatarSetAskers(Theming.AvatarSetAskersEnum.GEOMETRY));
+    givenAnUpdateOf(tenantEntity);
+
+    tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
+
+    assertThat(sanitizedTenantDTO.getTheming().getAvatarSetAskers())
+        .isEqualTo(Theming.AvatarSetAskersEnum.GEOMETRY);
+    // an unknown stored name reads as unset, so there is nothing to keep
+    assertThat(sanitizedTenantDTO.getTheming().getAvatarSetCounsellors()).isNull();
+  }
+
+  private void givenAnUpdateOf(TenantEntity entity) {
+    when(tenantInputSanitizer.sanitize(tenantMultilingualDTO)).thenReturn(sanitizedTenantDTO);
+    when(tenantService.findTenantById(ID)).thenReturn(Optional.of(entity));
+    when(converter.toEntity(entity, sanitizedTenantDTO)).thenReturn(entity);
+    givenConsultingTypeReturnsConsultingTypeByTenantId();
+    when(tenantService.update(entity)).thenReturn(entity);
+    when(converter.toMultilingualDTO(entity)).thenReturn(sanitizedTenantDTO);
+  }
+
   private void givenConsultingTypeReturnsConsultingTypeByTenantId() {
 
     when(consultingTypeService.getConsultingTypesByTenantId(ID.intValue()))

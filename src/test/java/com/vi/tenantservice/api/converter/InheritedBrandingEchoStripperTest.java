@@ -121,4 +121,19 @@ class InheritedBrandingEchoStripperTest {
     assertThat(submitted.getAvatarSetCounsellors())
         .isEqualTo(Theming.AvatarSetCounsellorsEnum.INITIALS);
   }
+
+  @Test
+  void strip_shouldTreatAnUnknownStoredAvatarSetAsMissing() {
+    // review: an unknown stored name reads as unset, so the form shows the inherited value;
+    // echoing it back must not turn it into the Träger's own choice
+    var submitted = new Theming().avatarSetAskers(Theming.AvatarSetAskersEnum.GEOMETRY);
+    var existing = new TenantEntity();
+    existing.setThemingAvatarSetAskers("dinosaurs");
+    var platform = new TenantEntity();
+    platform.setThemingAvatarSetAskers("geometry");
+
+    stripper.strip(submitted, existing, platform);
+
+    assertThat(submitted.getAvatarSetAskers()).isNull();
+  }
 }

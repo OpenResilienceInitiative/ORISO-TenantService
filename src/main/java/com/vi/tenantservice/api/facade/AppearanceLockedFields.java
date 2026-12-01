@@ -3,6 +3,7 @@ package com.vi.tenantservice.api.facade;
 import static com.vi.tenantservice.api.util.JsonConverter.convertFromJson;
 import static com.vi.tenantservice.api.util.JsonConverter.convertMapFromJson;
 
+import com.vi.tenantservice.api.converter.AvatarSetFields;
 import com.vi.tenantservice.api.model.MultilingualTenantDTO;
 import com.vi.tenantservice.api.model.TenantEntity;
 import com.vi.tenantservice.api.model.TenantSettings;
@@ -151,14 +152,14 @@ final class AppearanceLockedFields {
         changed,
         "theming.avatarSetAskers",
         theming.getAvatarSetAskers() == null ? null : theming.getAvatarSetAskers().getValue(),
-        existing.getThemingAvatarSetAskers());
+        AvatarSetFields.knownAskers(existing));
     differs(
         changed,
         "theming.avatarSetCounsellors",
         theming.getAvatarSetCounsellors() == null
             ? null
             : theming.getAvatarSetCounsellors().getValue(),
-        existing.getThemingAvatarSetCounsellors());
+        AvatarSetFields.knownCounsellors(existing));
     return changed;
   }
 
@@ -169,29 +170,10 @@ final class AppearanceLockedFields {
     if (theming.getAssistantIcon() == null) {
       theming.setAssistantIcon(existing.getThemingAssistantIcon());
     }
-    // ORISO-Admin#1527: an Admin built before the avatar sets never sends them.
-    if (theming.getAvatarSetAskers() == null && existing.getThemingAvatarSetAskers() != null) {
-      theming.setAvatarSetAskers(
-          parseOrNull(
-              existing.getThemingAvatarSetAskers(), Theming.AvatarSetAskersEnum::fromValue));
-    }
-    if (theming.getAvatarSetCounsellors() == null
-        && existing.getThemingAvatarSetCounsellors() != null) {
-      theming.setAvatarSetCounsellors(
-          parseOrNull(
-              existing.getThemingAvatarSetCounsellors(),
-              Theming.AvatarSetCounsellorsEnum::fromValue));
-    }
+    // ORISO-Admin#1527: left-out avatar sets keep their stored value on every update path.
+    AvatarSetFields.keepOmitted(theming, existing);
     if (theming.getLoginEffect() == null) {
       theming.setLoginEffect(effectiveLoginEffect(existing.getThemingLoginEffect()));
-    }
-  }
-
-  private static <T> T parseOrNull(String stored, java.util.function.Function<String, T> parse) {
-    try {
-      return parse.apply(stored);
-    } catch (IllegalArgumentException e) {
-      return null;
     }
   }
 
