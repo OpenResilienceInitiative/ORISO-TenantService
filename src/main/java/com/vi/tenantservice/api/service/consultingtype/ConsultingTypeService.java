@@ -12,6 +12,7 @@ import com.vi.tenantservice.consultingtypeservice.generated.web.model.Consulting
 import com.vi.tenantservice.consultingtypeservice.generated.web.model.FullConsultingTypeResponseDTO;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.util.Optional;
@@ -20,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.ResourceAccessException;
@@ -39,43 +41,54 @@ public class ConsultingTypeService {
   private final @NonNull ConfigurationFileLoader configurationFileLoader;
   private final @NonNull ConsultingSettingsTelemetry settingsTelemetry;
 
+  static final String BUNDLED_DEFAULT_CONSULTING_TYPE =
+      "consulting-type/default-consulting-type.json";
+
   @Value("${default.consulting.types.json.path}")
   private String defaultConsultingTypesFilePath;
 
-  public void createDefaultConsultingTypes(Long tenantId) {
-    createDefaultConsultingTypes(tenantId, null);
+  public FullConsultingTypeResponseDTO createDefaultConsultingTypes(Long tenantId) {
+    return createDefaultConsultingTypes(tenantId, null);
   }
 
-  public void createDefaultConsultingTypes(Long tenantId, String creationContext) {
-    if (StringUtils.isBlank(defaultConsultingTypesFilePath)) {
-      log.warn(
-          "default.consulting.types.json.path is empty - skipping default consulting type bootstrap for tenant {}",
-          tenantId);
-      return;
-    }
-
-    final File file = configurationFileLoader.loadFrom(defaultConsultingTypesFilePath);
-    if (!file.exists() || file.isDirectory()) {
-      log.warn(
-          "Default consulting types file does not exist or is not a file (path: {}) - skipping bootstrap for tenant {}",
-          defaultConsultingTypesFilePath,
-          tenantId);
-      return;
-    }
-
+  /**
+   * Creates the Träger's own consulting type, which holds its extended settings (form of address,
+   * welcome message, video calls). A configured file wins; without one the bundled default is used,
+   * so a new Träger always starts with the formal form of address (A-W3).
+   */
+  public FullConsultingTypeResponseDTO createDefaultConsultingTypes(
+      Long tenantId, String creationContext) {
     try {
-      ConsultingTypeDTO consultingTypeDTO =
-          new ObjectMapper().readValue(file, ConsultingTypeDTO.class);
+      ConsultingTypeDTO consultingTypeDTO = readDefaultConsultingType(tenantId);
       consultingTypeDTO.setTenantId(tenantId.intValue());
-      createConsultingType(consultingTypeDTO, creationContext);
+      return createConsultingType(consultingTypeDTO, creationContext);
     } catch (IOException ioException) {
       log.error("Error while reading default consulting types configuration file", ioException);
       throw new IllegalStateException(ioException);
     }
   }
 
-  private void createConsultingType(ConsultingTypeDTO consultingTypeDTO, String creationContext)
-      throws RestClientException {
+  private ConsultingTypeDTO readDefaultConsultingType(Long tenantId) throws IOException {
+    var objectMapper = new ObjectMapper();
+    if (StringUtils.isNotBlank(defaultConsultingTypesFilePath)) {
+      final File file = configurationFileLoader.loadFrom(defaultConsultingTypesFilePath);
+      if (file.exists() && !file.isDirectory()) {
+        return objectMapper.readValue(file, ConsultingTypeDTO.class);
+      }
+      log.warn(
+          "Default consulting types file does not exist or is not a file (path: {}) - using the"
+              + " bundled default for tenant {}",
+          defaultConsultingTypesFilePath,
+          tenantId);
+    }
+    try (InputStream bundled =
+        new ClassPathResource(BUNDLED_DEFAULT_CONSULTING_TYPE).getInputStream()) {
+      return objectMapper.readValue(bundled, ConsultingTypeDTO.class);
+    }
+  }
+
+  private FullConsultingTypeResponseDTO createConsultingType(
+      ConsultingTypeDTO consultingTypeDTO, String creationContext) throws RestClientException {
     var consultingTypeControllerApi =
         consultingTypeServiceApiControllerFactory.createControllerApi();
     addDefaultHeaders(consultingTypeControllerApi.getApiClient());
@@ -86,7 +99,7 @@ public class ConsultingTypeService {
               com.vi.tenantservice.config.security.TenantCreationContext.HEADER, creationContext);
     }
     try {
-      consultingTypeControllerApi.createConsultingType(consultingTypeDTO);
+      return consultingTypeControllerApi.createConsultingType(consultingTypeDTO);
     } catch (RestClientException e) {
       log.error("Error while creating consulting type {}", consultingTypeDTO, e);
       throw e;

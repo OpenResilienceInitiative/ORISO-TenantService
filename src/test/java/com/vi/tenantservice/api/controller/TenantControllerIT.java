@@ -2432,4 +2432,102 @@ class TenantControllerIT {
       jdbcTemplate.update("DELETE FROM platform_dpia_master_data");
     }
   }
+
+  /**
+   * A-W3: a Träger created while no default consulting type was configured has none in the
+   * ConsultingTypeService. Saving its form of address used to end in a NullPointerException (HTTP
+   * 500); it must create the Träger's consulting type and store the chosen value.
+   */
+  @Test
+  void updateTenantCreatesTheMissingConsultingTypeWhenTheFormOfAddressIsSaved() throws Exception {
+    giveAuthorisationServiceReturnProperAuthoritiesForRole(TENANT_ADMIN);
+    when(consultingTypeService.getConsultingTypesByTenantId(1)).thenReturn(null);
+    when(consultingTypeService.createDefaultConsultingTypes(1L))
+        .thenReturn(
+            new FullConsultingTypeResponseDTO().id(CONSULTING_TYPE_ID).languageFormal(true));
+    when(consultingTypeService.patchConsultingType(eq(CONSULTING_TYPE_ID), any()))
+        .thenReturn(
+            new FullConsultingTypeResponseDTO().id(CONSULTING_TYPE_ID).languageFormal(false));
+    var request =
+        multilingualTenantTestDataBuilder
+            .tenantDTO()
+            .withId(1L)
+            .withSubdomain("happylife")
+            .withLicensing(5)
+            .withSettings();
+    request
+        .build()
+        .getSettings()
+        .setExtendedSettings(
+            new com.vi.tenantservice.api.model.ConsultingTypePatchDTO().languageFormal(false));
+
+    mockMvc
+        .perform(
+            put(EXISTING_TENANT_VIA_ADMIN)
+                .with(
+                    authentication(
+                        new AuthenticationMockBuilder()
+                            .withUserRole(TENANT_ADMIN.getValue())
+                            .build()))
+                .contentType(APPLICATION_JSON)
+                .content(request.jsonify()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.extendedSettings.languageFormal").value(false));
+
+    verify(consultingTypeService).createDefaultConsultingTypes(1L);
+    verify(consultingTypeService)
+        .patchConsultingType(
+            eq(CONSULTING_TYPE_ID),
+            argThat(patch -> patch != null && Boolean.FALSE.equals(patch.getLanguageFormal())));
+  }
+
+  /** Saving another card must not create a consulting type the admin never asked for. */
+  @Test
+  void updateTenantWithoutExtendedSettingsLeavesAMissingConsultingTypeAlone() throws Exception {
+    giveAuthorisationServiceReturnProperAuthoritiesForRole(TENANT_ADMIN);
+    when(consultingTypeService.getConsultingTypesByTenantId(1)).thenReturn(null);
+    var request =
+        multilingualTenantTestDataBuilder
+            .tenantDTO()
+            .withId(1L)
+            .withSubdomain("happylife")
+            .withLicensing(5)
+            .withSettings();
+    request.build().getSettings().setExtendedSettings(null);
+
+    mockMvc
+        .perform(
+            put(EXISTING_TENANT_VIA_ADMIN)
+                .with(
+                    authentication(
+                        new AuthenticationMockBuilder()
+                            .withUserRole(TENANT_ADMIN.getValue())
+                            .build()))
+                .contentType(APPLICATION_JSON)
+                .content(request.jsonify()))
+        .andExpect(status().isOk());
+
+    verify(consultingTypeService, org.mockito.Mockito.never()).createDefaultConsultingTypes(1L);
+  }
+
+  /**
+   * A-W3: GET returns {@code licensing: {allowedNumberOfUsers: null}} for a Träger without a quota.
+   * Sending that body back unchanged was refused with 400 "Invalid request content".
+   */
+  @Test
+  void updateTenantAcceptsTheUnsetLicensingQuotaItsOwnReadReturns() throws Exception {
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    var body =
+        (com.fasterxml.jackson.databind.node.ObjectNode)
+            mapper.readTree(
+                multilingualTenantTestDataBuilder
+                    .tenantDTO()
+                    .withId(1L)
+                    .withSubdomain("happylife")
+                    .withSettings()
+                    .jsonify());
+    body.putObject("licensing").putNull("allowedNumberOfUsers");
+
+    putTenant1AsTenantAdmin(body.toString()).andExpect(status().isOk());
+  }
 }

@@ -2610,8 +2610,9 @@ components:
           description: Resolved case sharing policy (ORISO-TenantService#374) of the Traeger for downstream services.
     Licensing:
       type: object
-      required:
-        - allowedNumberOfUsers
+      description: >-
+        `allowedNumberOfUsers` is null for a Träger without a quota. GET returns it that way, so a
+        PUT must accept it back unchanged (A-W3).
       properties:
         allowedNumberOfUsers:
           type: integer

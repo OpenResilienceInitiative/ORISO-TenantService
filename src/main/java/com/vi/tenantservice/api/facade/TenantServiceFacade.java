@@ -694,6 +694,24 @@ public class TenantServiceFacade {
 
     if (sanitizedTenantDTO.getSettings() != null
         && sanitizedTenantDTO.getSettings().getExtendedSettings() != null) {
+      if (consultingTypesByTenantId == null) {
+        // A-W3: Träger created without a default consulting type have nowhere to store these
+        // settings. Create it on the first save that carries a value, instead of failing.
+        if (!hasAnyExtendedSetting(sanitizedTenantDTO.getSettings().getExtendedSettings())) {
+          return Optional.empty();
+        }
+        log.info(
+            "Creating the missing consulting type of tenant {} to store its settings", tenantId);
+        consultingTypesByTenantId = consultingTypeService.createDefaultConsultingTypes(tenantId);
+        if (consultingTypesByTenantId == null) {
+          consultingTypesByTenantId =
+              consultingTypeService.getConsultingTypesByTenantId(tenantId.intValue());
+        }
+        if (consultingTypesByTenantId == null) {
+          throw new IllegalStateException(
+              "Consulting type of tenant " + tenantId + " could not be created");
+        }
+      }
       if (extendedTenantSettingsChanged(
           consultingTypesByTenantId, sanitizedTenantDTO.getSettings().getExtendedSettings())) {
         return Optional.ofNullable(
@@ -707,6 +725,17 @@ public class TenantServiceFacade {
       }
     }
     return Optional.empty();
+  }
+
+  private static boolean hasAnyExtendedSetting(ConsultingTypePatchDTO extendedSettings) {
+    var welcomeMessage = extendedSettings.getWelcomeMessage();
+    return extendedSettings.getLanguageFormal() != null
+        || extendedSettings.getIsVideoCallAllowed() != null
+        || extendedSettings.getSendFurtherStepsMessage() != null
+        || extendedSettings.getNotifications() != null
+        || (welcomeMessage != null
+            && (welcomeMessage.getSendWelcomeMessage() != null
+                || welcomeMessage.getWelcomeMessageText() != null));
   }
 
   private boolean extendedTenantSettingsChanged(

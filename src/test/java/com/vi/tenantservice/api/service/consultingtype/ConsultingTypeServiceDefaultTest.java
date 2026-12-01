@@ -1,0 +1,88 @@
+package com.vi.tenantservice.api.service.consultingtype;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.vi.tenantservice.api.config.apiclient.ConsultingTypeServiceApiControllerFactory;
+import com.vi.tenantservice.api.service.ConfigurationFileLoader;
+import com.vi.tenantservice.api.service.httpheader.SecurityHeaderSupplier;
+import com.vi.tenantservice.api.tenant.TenantResolverService;
+import com.vi.tenantservice.consultingtypeservice.generated.ApiClient;
+import com.vi.tenantservice.consultingtypeservice.generated.web.ConsultingTypeControllerApi;
+import com.vi.tenantservice.consultingtypeservice.generated.web.model.ConsultingTypeDTO;
+import com.vi.tenantservice.consultingtypeservice.generated.web.model.FullConsultingTypeResponseDTO;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpHeaders;
+import org.springframework.test.util.ReflectionTestUtils;
+
+/**
+ * A new Träger needs its own consulting type, or the form of address (and every other extended
+ * setting) has nowhere to live. No deployment configures {@code
+ * default.consulting.types.json.path}, so the service must fall back to the default it ships with.
+ */
+@ExtendWith(MockitoExtension.class)
+class ConsultingTypeServiceDefaultTest {
+
+  @Mock ConsultingTypeServiceApiControllerFactory controllerFactory;
+  @Mock SecurityHeaderSupplier securityHeaderSupplier;
+  @Mock TenantResolverService tenantResolverService;
+  @Mock ConsultingSettingsTelemetry telemetry;
+  @Mock ConsultingTypeControllerApi controllerApi;
+  @Mock ApiClient apiClient;
+
+  ConsultingTypeService service;
+
+  @BeforeEach
+  void setUp() {
+    service =
+        new ConsultingTypeService(
+            controllerFactory,
+            securityHeaderSupplier,
+            tenantResolverService,
+            new ConfigurationFileLoader(),
+            telemetry);
+    when(controllerFactory.createControllerApi()).thenReturn(controllerApi);
+    when(controllerApi.getApiClient()).thenReturn(apiClient);
+    when(securityHeaderSupplier.getKeycloakAndCsrfHttpHeaders()).thenReturn(new HttpHeaders());
+    when(tenantResolverService.tryResolve()).thenReturn(Optional.empty());
+  }
+
+  @Test
+  void createsTheBundledDefaultWithFormalAddressWhenNoPathIsConfigured() {
+    ReflectionTestUtils.setField(service, "defaultConsultingTypesFilePath", "");
+    var created = new FullConsultingTypeResponseDTO().id(42).tenantId(7).languageFormal(true);
+    when(controllerApi.createConsultingType(any())).thenReturn(created);
+
+    var result = service.createDefaultConsultingTypes(7L);
+
+    var sent = ArgumentCaptor.forClass(ConsultingTypeDTO.class);
+    verify(controllerApi).createConsultingType(sent.capture());
+    assertThat(sent.getValue().getTenantId()).isEqualTo(7);
+    assertThat(sent.getValue().getLanguageFormal()).isTrue();
+    assertThat(sent.getValue().getSlug()).isNotBlank();
+    assertThat(result).isSameAs(created);
+  }
+
+  @Test
+  void createsTheBundledDefaultWhenTheConfiguredFileIsMissing() {
+    ReflectionTestUtils.setField(
+        service, "defaultConsultingTypesFilePath", "/does/not/exist/consulting-type.json");
+    when(controllerApi.createConsultingType(any()))
+        .thenReturn(new FullConsultingTypeResponseDTO().id(43));
+
+    service.createDefaultConsultingTypes(8L);
+
+    var sent = ArgumentCaptor.forClass(ConsultingTypeDTO.class);
+    verify(controllerApi).createConsultingType(sent.capture());
+    assertThat(sent.getValue().getTenantId()).isEqualTo(8);
+    assertThat(sent.getValue().getLanguageFormal()).isTrue();
+  }
+}
