@@ -721,20 +721,19 @@ public class TenantServiceFacade {
     subdomainValidator.validateOnUpdate(
         sanitizedTenantDTO.getSubdomain(), existingTenantEntity.getSubdomain());
     // Before the permission check: branding the form merely echoed from the platform is no change.
-    if (existingTenantEntity.getId() != TECHNICAL_TENANT_ID) {
+    // Only a submitted theme can echo platform branding; metadata-only updates never read tenant 0.
+    if (existingTenantEntity.getId() != TECHNICAL_TENANT_ID
+        && sanitizedTenantDTO.getTheming() != null) {
       tenantService
           .findTenantById((long) TECHNICAL_TENANT_ID)
           .ifPresent(
               platform ->
                   inheritedBrandingEchoStripper.strip(
                       sanitizedTenantDTO.getTheming(), existingTenantEntity, platform));
-      // Only a submitted theme needs the platform colours; metadata-only updates skip the lookup.
-      if (sanitizedTenantDTO.getTheming() != null) {
-        inheritedBrandingEchoStripper.stripInheritedColours(
-            sanitizedTenantDTO.getTheming(),
-            existingTenantEntity,
-            getPlatformTheming(translationService.getCurrentLanguageContext()));
-      }
+      inheritedBrandingEchoStripper.stripInheritedColours(
+          sanitizedTenantDTO.getTheming(),
+          existingTenantEntity,
+          getPlatformTheming(translationService.getCurrentLanguageContext()));
     }
     tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
         sanitizedTenantDTO, existingTenantEntity);

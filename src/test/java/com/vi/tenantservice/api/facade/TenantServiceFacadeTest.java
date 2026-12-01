@@ -1247,6 +1247,7 @@ class TenantServiceFacadeTest {
 
     // then
     verify(tenantService, never()).findRestrictedTenantDataById(0L);
+    verify(tenantService, never()).findTenantById(0L);
     verify(tenantService).update(tenantEntity);
   }
 
