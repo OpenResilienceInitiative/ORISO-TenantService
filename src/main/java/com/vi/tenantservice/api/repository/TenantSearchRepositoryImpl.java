@@ -42,6 +42,8 @@ public class TenantSearchRepositoryImpl implements TenantSearchRepository {
           "themingAccent",
           "themingSignal",
           "themingLoginEffect",
+          "themingAvatarSetAskers",
+          "themingAvatarSetCounsellors",
           "contentImpressum",
           "contentClaim",
           "contentPrivacy",

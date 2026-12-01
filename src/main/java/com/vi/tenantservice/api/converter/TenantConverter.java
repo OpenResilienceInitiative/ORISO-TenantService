@@ -453,7 +453,16 @@ public class TenantConverter {
           .themingLoginEffect(
               tenantDTO.getTheming().getLoginEffect() == null
                   ? null
-                  : tenantDTO.getTheming().getLoginEffect().getValue());
+                  : tenantDTO.getTheming().getLoginEffect().getValue())
+          // Stored as the set name; null stays null and follows the platform choice.
+          .themingAvatarSetAskers(
+              tenantDTO.getTheming().getAvatarSetAskers() == null
+                  ? null
+                  : tenantDTO.getTheming().getAvatarSetAskers().getValue())
+          .themingAvatarSetCounsellors(
+              tenantDTO.getTheming().getAvatarSetCounsellors() == null
+                  ? null
+                  : tenantDTO.getTheming().getAvatarSetCounsellors().getValue());
     }
   }
 
@@ -1270,8 +1279,14 @@ public class TenantConverter {
         .secondaryColor(tenant.getThemingSecondaryColor())
         .accent(tenant.getThemingAccent())
         .signal(tenant.getThemingSignal())
-        .loginEffect(toLoginEffect(tenant.getThemingLoginEffect()));
+        .loginEffect(toLoginEffect(tenant.getThemingLoginEffect()))
+        .avatarSetAskers(AvatarSetFields.askers(tenant.getThemingAvatarSetAskers()))
+        .avatarSetCounsellors(AvatarSetFields.counsellors(tenant.getThemingAvatarSetCounsellors()));
   }
+
+  // Unlike the login effect, an unset avatar set stays null in the API: null is what lets a Träger
+  // follow the platform choice (EffectiveThemingApplier). AvatarSetFields reads an unknown stored
+  // name as unset too, so a hand-edited row never breaks a profile picture.
 
   /**
    * A stored value that no longer maps to a known effect must not break the login screen: an

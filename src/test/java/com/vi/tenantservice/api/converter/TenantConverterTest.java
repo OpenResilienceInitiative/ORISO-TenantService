@@ -133,6 +133,60 @@ class TenantConverterTest {
   }
 
   @Test
+  void toEntity_should_roundTripTheAvatarSetsOfBothAudiences() {
+    // given — ORISO-Admin#1527: one choice for advice seekers, one for counsellors
+    MultilingualTenantDTO tenantDTO =
+        new MultilingualTenantTestDataBuilder()
+            .tenantDTO()
+            .withTheming()
+            .withThemingAvatarSets(
+                Theming.AvatarSetAskersEnum.GEOMETRY, Theming.AvatarSetCounsellorsEnum.INITIALS)
+            .build();
+
+    // when
+    TenantEntity entity = tenantConverter.toEntity(tenantDTO);
+
+    // then — stored as the set name and read back unchanged
+    assertThat(entity.getThemingAvatarSetAskers()).isEqualTo("geometry");
+    assertThat(entity.getThemingAvatarSetCounsellors()).isEqualTo("initials");
+    Theming read = tenantConverter.toDTO(entity, "de").getTheming();
+    assertThat(read.getAvatarSetAskers()).isEqualTo(Theming.AvatarSetAskersEnum.GEOMETRY);
+    assertThat(read.getAvatarSetCounsellors()).isEqualTo(Theming.AvatarSetCounsellorsEnum.INITIALS);
+  }
+
+  @Test
+  void toEntity_should_keepUnsetAvatarSetsNullSoTheyInheritThePlatformChoice() {
+    // given — a Träger that never chose a set
+    MultilingualTenantDTO tenantDTO =
+        new MultilingualTenantTestDataBuilder().tenantDTO().withTheming().build();
+
+    // when
+    TenantEntity entity = tenantConverter.toEntity(tenantDTO);
+
+    // then — null, not "animals": null means "follow the platform", animals is a choice
+    assertThat(entity.getThemingAvatarSetAskers()).isNull();
+    assertThat(entity.getThemingAvatarSetCounsellors()).isNull();
+    Theming read = tenantConverter.toDTO(entity, "de").getTheming();
+    assertThat(read.getAvatarSetAskers()).isNull();
+    assertThat(read.getAvatarSetCounsellors()).isNull();
+  }
+
+  @Test
+  void toDTO_should_readAnUnknownStoredAvatarSetAsUnset() {
+    // given — a value written by a newer version, or a hand-edited row
+    MultilingualTenantDTO tenantDTO =
+        new MultilingualTenantTestDataBuilder().tenantDTO().withTheming().build();
+    TenantEntity entity = tenantConverter.toEntity(tenantDTO);
+    entity.setThemingAvatarSetAskers("dinosaurs");
+    entity.setThemingAvatarSetCounsellors("initials-but-wrong");
+
+    // then — unset, so the reader falls back to the platform choice or the animals
+    Theming read = tenantConverter.toDTO(entity, "de").getTheming();
+    assertThat(read.getAvatarSetAskers()).isNull();
+    assertThat(read.getAvatarSetCounsellors()).isNull();
+  }
+
+  @Test
   void toEntity_should_roundTripEmailVisibleAndEmailRequired() {
     assertEmailSettingsRoundTrip(true, false);
     assertEmailSettingsRoundTrip(false, true);

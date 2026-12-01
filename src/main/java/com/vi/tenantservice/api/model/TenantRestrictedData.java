@@ -32,6 +32,10 @@ public interface TenantRestrictedData {
 
   String getThemingLoginEffect();
 
+  String getThemingAvatarSetAskers();
+
+  String getThemingAvatarSetCounsellors();
+
   String getContentImpressum();
 
   String getContentClaim();

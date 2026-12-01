@@ -8,6 +8,7 @@ import static org.springframework.util.ObjectUtils.nullSafeEquals;
 
 import com.google.common.collect.Lists;
 import com.vi.tenantservice.api.authorisation.Authority.AuthorityValue;
+import com.vi.tenantservice.api.converter.AvatarSetFields;
 import com.vi.tenantservice.api.converter.ConsultingTypePatchDTOConverter;
 import com.vi.tenantservice.api.converter.EffectivePermissionSettingsApplier;
 import com.vi.tenantservice.api.converter.EffectiveThemingApplier;
@@ -735,6 +736,10 @@ public class TenantServiceFacade {
           existingTenantEntity,
           getPlatformTheming(translationService.getCurrentLanguageContext()));
     }
+    // ORISO-Admin#1527: on every update path, an avatar set the client left out keeps its stored
+    // value (an older Admin never sends them). After the echo stripping, so an inherited echo
+    // still reads as unset; before the permission check, so a kept value is no change.
+    AvatarSetFields.keepOmitted(sanitizedTenantDTO.getTheming(), existingTenantEntity);
     tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
         sanitizedTenantDTO, existingTenantEntity);
     settingsTelemetry.recordSave();

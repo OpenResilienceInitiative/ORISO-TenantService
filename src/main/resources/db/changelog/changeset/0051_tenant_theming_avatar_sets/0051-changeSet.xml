@@ -1,0 +1,42 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:ext="http://www.liquibase.org/xml/ns/dbchangelog-ext" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog-ext http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-ext.xsd http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.6.xsd">
+
+    <!--
+      ORISO-Admin#1527: persist which avatar set each audience gets.
+
+      theming_avatar_set_askers:      animals | geometry | persons
+      theming_avatar_set_counsellors: animals | geometry | persons | initials
+
+      Stored as the set NAME in a varchar, like theming_login_effect (0028).
+
+      MIGRATION DECISION: deliberately NO backfill. NULL means "never chosen" and
+      follows the platform tenant; NULL on the platform reads as animals, i.e. exactly
+      what every tenant shows today. Writing 'animals' into every Träger row would pin
+      them and stop them following a later platform choice.
+
+      Each column has its own precondition, so the changeset is safe on fresh and on
+      already-patched databases.
+    -->
+    <changeSet author="oriso" id="addThemingAvatarSetAskers">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="tenant" columnName="theming_avatar_set_askers"/>
+            </not>
+        </preConditions>
+        <sql>ALTER TABLE `tenantservice`.`tenant` ADD COLUMN `theming_avatar_set_askers` varchar(32) NULL;</sql>
+        <rollback>
+            <sql>ALTER TABLE `tenantservice`.`tenant` DROP COLUMN `theming_avatar_set_askers`;</sql>
+        </rollback>
+    </changeSet>
+    <changeSet author="oriso" id="addThemingAvatarSetCounsellors">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="tenant" columnName="theming_avatar_set_counsellors"/>
+            </not>
+        </preConditions>
+        <sql>ALTER TABLE `tenantservice`.`tenant` ADD COLUMN `theming_avatar_set_counsellors` varchar(32) NULL;</sql>
+        <rollback>
+            <sql>ALTER TABLE `tenantservice`.`tenant` DROP COLUMN `theming_avatar_set_counsellors`;</sql>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>
