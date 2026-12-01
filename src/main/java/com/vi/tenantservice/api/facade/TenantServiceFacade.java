@@ -14,6 +14,7 @@ import com.vi.tenantservice.api.converter.EffectivePermissionSettingsApplier;
 import com.vi.tenantservice.api.converter.EffectiveThemingApplier;
 import com.vi.tenantservice.api.converter.InheritedBrandingEchoStripper;
 import com.vi.tenantservice.api.converter.TenantConverter;
+import com.vi.tenantservice.api.exception.ConsultingSettingsOutcomeUnknownException;
 import com.vi.tenantservice.api.exception.ConsultingTypeCreationException;
 import com.vi.tenantservice.api.exception.TenantBadRequestException;
 import com.vi.tenantservice.api.exception.TenantIdAllocationConflictException;
@@ -708,8 +709,10 @@ public class TenantServiceFacade {
               consultingTypeService.getConsultingTypesByTenantId(tenantId.intValue());
         }
         if (consultingTypesByTenantId == null) {
-          throw new IllegalStateException(
-              "Consulting type of tenant " + tenantId + " could not be created");
+          // The upstream did not confirm a consulting type we could store the settings in.
+          throw new ConsultingSettingsOutcomeUnknownException(
+              new IllegalStateException(
+                  "Consulting type of tenant " + tenantId + " not found after creating it"));
         }
       }
       if (extendedTenantSettingsChanged(

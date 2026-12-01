@@ -2510,6 +2510,80 @@ class TenantControllerIT {
     verify(consultingTypeService, org.mockito.Mockito.never()).createDefaultConsultingTypes(1L);
   }
 
+  /** An extended-settings object without any value must not create a consulting type either. */
+  @Test
+  void updateTenantWithEmptyExtendedSettingsLeavesAMissingConsultingTypeAlone() throws Exception {
+    giveAuthorisationServiceReturnProperAuthoritiesForRole(TENANT_ADMIN);
+    when(consultingTypeService.getConsultingTypesByTenantId(1)).thenReturn(null);
+
+    putTenant1WithExtendedSettings(new com.vi.tenantservice.api.model.ConsultingTypePatchDTO())
+        .andExpect(status().isOk());
+
+    verify(consultingTypeService, org.mockito.Mockito.never()).createDefaultConsultingTypes(1L);
+    verify(consultingTypeService, org.mockito.Mockito.never()).patchConsultingType(any(), any());
+  }
+
+  /** The create call may answer without a body; the consulting type is then read back. */
+  @Test
+  void updateTenantReadsTheCreatedConsultingTypeBackWhenTheCreateReturnsNoBody() throws Exception {
+    giveAuthorisationServiceReturnProperAuthoritiesForRole(TENANT_ADMIN);
+    when(consultingTypeService.getConsultingTypesByTenantId(1))
+        .thenReturn(null)
+        .thenReturn(new FullConsultingTypeResponseDTO().id(CONSULTING_TYPE_ID).languageFormal(true))
+        .thenReturn(
+            new FullConsultingTypeResponseDTO().id(CONSULTING_TYPE_ID).languageFormal(false));
+    when(consultingTypeService.createDefaultConsultingTypes(1L)).thenReturn(null);
+    when(consultingTypeService.patchConsultingType(eq(CONSULTING_TYPE_ID), any()))
+        .thenReturn(
+            new FullConsultingTypeResponseDTO().id(CONSULTING_TYPE_ID).languageFormal(false));
+
+    putTenant1WithExtendedSettings(
+            new com.vi.tenantservice.api.model.ConsultingTypePatchDTO().languageFormal(false))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.extendedSettings.languageFormal").value(false));
+
+    verify(consultingTypeService).createDefaultConsultingTypes(1L);
+    verify(consultingTypeService)
+        .patchConsultingType(
+            eq(CONSULTING_TYPE_ID),
+            argThat(patch -> patch != null && Boolean.FALSE.equals(patch.getLanguageFormal())));
+  }
+
+  /** If the consulting type still cannot be found after the create, nothing is patched. */
+  @Test
+  void updateTenantFailsWithoutPatchingWhenTheCreatedConsultingTypeCannotBeFound()
+      throws Exception {
+    giveAuthorisationServiceReturnProperAuthoritiesForRole(TENANT_ADMIN);
+    when(consultingTypeService.getConsultingTypesByTenantId(1)).thenReturn(null);
+    when(consultingTypeService.createDefaultConsultingTypes(1L)).thenReturn(null);
+
+    putTenant1WithExtendedSettings(
+            new com.vi.tenantservice.api.model.ConsultingTypePatchDTO().languageFormal(true))
+        .andExpect(status().is5xxServerError());
+
+    verify(consultingTypeService).createDefaultConsultingTypes(1L);
+    verify(consultingTypeService, org.mockito.Mockito.never()).patchConsultingType(any(), any());
+  }
+
+  private org.springframework.test.web.servlet.ResultActions putTenant1WithExtendedSettings(
+      com.vi.tenantservice.api.model.ConsultingTypePatchDTO extendedSettings) throws Exception {
+    var request =
+        multilingualTenantTestDataBuilder
+            .tenantDTO()
+            .withId(1L)
+            .withSubdomain("happylife")
+            .withLicensing(5)
+            .withSettings();
+    request.build().getSettings().setExtendedSettings(extendedSettings);
+    return mockMvc.perform(
+        put(EXISTING_TENANT_VIA_ADMIN)
+            .with(
+                authentication(
+                    new AuthenticationMockBuilder().withUserRole(TENANT_ADMIN.getValue()).build()))
+            .contentType(APPLICATION_JSON)
+            .content(request.jsonify()));
+  }
+
   /**
    * A-W3: GET returns {@code licensing: {allowedNumberOfUsers: null}} for a Träger without a quota.
    * Sending that body back unchanged was refused with 400 "Invalid request content".
