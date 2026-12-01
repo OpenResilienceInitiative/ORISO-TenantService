@@ -664,14 +664,50 @@ class TenantServiceFacadeTest {
   }
 
   @Test
-  void getPlatformBrandingTenant_Should_beAbsent_When_neitherTenantHasAnImageOrColour() {
+  void getPlatformBrandingTenant_Should_stayPresentAndEmpty_When_theTechnicalTenantHasNoBranding() {
+    // Admin reads an empty platform as "no platform colour"; a 404 would make it fall back to the
+    // Träger's own colour (usePlatformBranding).
     givenSingleDomainWithMainTenant("app");
+    var technicalData = tenantDataWithTheming(new Theming());
     var mainData = tenantDataWithTheming(new Theming().secondaryColor("#000000"));
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.of(technicalData));
+    when(tenantService.findRestrictedTenantDataBySubdomain("app"))
+        .thenReturn(Optional.of(mainData));
+
+    RestrictedTenantDTO platform = tenantServiceFacade.getPlatformBrandingTenant().orElseThrow();
+
+    assertThat(platform.getId()).isZero();
+    assertThat(platform.getTheming().getPrimaryColor()).isNull();
+    assertThat(platform.getTheming().getLogo()).isNull();
+  }
+
+  @Test
+  void getPlatformBrandingTenant_Should_retryTheSettings_When_theyWereUnavailable() {
+    ReflectionTestUtils.setField(tenantServiceFacade, "multitenancyWithSingleDomain", true);
+    ReflectionTestUtils.setField(tenantServiceFacade, "mainTenantImagesCacheSeconds", 300L);
+    when(translationService.getCurrentLanguageContext()).thenReturn(DE);
+    var settings =
+        new com.vi.tenantservice.applicationsettingsservice.generated.web.model
+            .ApplicationSettingsDTO();
+    settings.setMainTenantSubdomainForSingleDomainMultitenancy(
+        new com.vi.tenantservice.applicationsettingsservice.generated.web.model.SettingDTO()
+            .value("app"));
+    when(applicationSettingsService.getApplicationSettings())
+        .thenThrow(new IllegalStateException("down"))
+        .thenReturn(settings);
     when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.empty());
+    var mainData = tenantDataWithTheming(new Theming().primaryColor("#a5000a"));
     when(tenantService.findRestrictedTenantDataBySubdomain("app"))
         .thenReturn(Optional.of(mainData));
 
     assertThat(tenantServiceFacade.getPlatformBrandingTenant()).isEmpty();
+    assertThat(
+            tenantServiceFacade
+                .getPlatformBrandingTenant()
+                .orElseThrow()
+                .getTheming()
+                .getPrimaryColor())
+        .isEqualTo("#a5000a");
   }
 
   @Test

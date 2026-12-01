@@ -1431,16 +1431,6 @@ public class TenantServiceFacade {
     return platform;
   }
 
-  /** Image-only and colour-only platform branding both count; an empty theme does not. */
-  private static boolean hasAnyImageOrColour(Theming theming) {
-    return !isBlank(theming.getLogo())
-        || !isBlank(theming.getAssociationLogo())
-        || !isBlank(theming.getFavicon())
-        || !isBlank(theming.getPrimaryColor())
-        || !isBlank(theming.getAccent())
-        || !isBlank(theming.getSignal());
-  }
-
   private static boolean hasAllImagesAndColours(Theming theming) {
     return !isBlank(theming.getLogo())
         && !isBlank(theming.getAssociationLogo())
@@ -1464,13 +1454,18 @@ public class TenantServiceFacade {
     if (ttlNanos > 0 && cached != null && System.nanoTime() - cached.loadedAtNanos() < ttlNanos) {
       return cached.images();
     }
-    Theming loaded = loadMainTenantBranding(lang);
+    String mainTenantSubdomain = readMainTenantSubdomain();
+    if (mainTenantSubdomain == SETTINGS_UNAVAILABLE) {
+      // Not cached: an outage must not hide the main tenant's branding for a whole TTL, and a
+      // Träger save in that window would keep an echoed colour as its own.
+      return null;
+    }
+    Theming loaded = loadMainTenantBranding(mainTenantSubdomain, lang);
     mainTenantImages.set(new MainTenantImages(loaded, System.nanoTime()));
     return loaded;
   }
 
-  private Theming loadMainTenantBranding(String lang) {
-    String mainTenantSubdomain = readMainTenantSubdomain();
+  private Theming loadMainTenantBranding(String mainTenantSubdomain, String lang) {
     if (isBlank(mainTenantSubdomain)) {
       return null;
     }
@@ -1491,6 +1486,10 @@ public class TenantServiceFacade {
   }
 
   /** The only best-effort step: a missing or unreachable setting means "no main tenant". */
+  /** Marks an unreachable settings service, compared by identity; never a real subdomain. */
+  @SuppressWarnings("java:S2129")
+  private static final String SETTINGS_UNAVAILABLE = new String("<settings unavailable>");
+
   private String readMainTenantSubdomain() {
     try {
       var settings = applicationSettingsService.getApplicationSettings();
@@ -1501,7 +1500,7 @@ public class TenantServiceFacade {
       log.warn(
           "Main tenant setting unavailable, platform images are not inherited ({})",
           exception.getClass().getSimpleName());
-      return null;
+      return SETTINGS_UNAVAILABLE;
     }
   }
 
@@ -1523,7 +1522,6 @@ public class TenantServiceFacade {
    */
   public Optional<RestrictedTenantDTO> getPlatformBrandingTenant() {
     return Optional.ofNullable(getPlatformTheming(translationService.getCurrentLanguageContext()))
-        .filter(TenantServiceFacade::hasAnyImageOrColour)
         .map(theming -> new RestrictedTenantDTO().id((long) TECHNICAL_TENANT_ID).theming(theming));
   }
 

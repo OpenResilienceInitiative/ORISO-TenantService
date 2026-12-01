@@ -1245,7 +1245,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/RestrictedTenantDTO'
         404:
-          description: No platform branding configured
+          description: Neither a technical tenant 0 nor (single-domain) a main tenant to take branding from. An existing but empty platform branding answers 200 with an empty theming.
         500:
           description: INTERNAL SERVER ERROR - server encountered unexpected condition
   /tenant/public/ids:
