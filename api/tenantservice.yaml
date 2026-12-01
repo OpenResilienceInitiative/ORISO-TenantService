@@ -1226,6 +1226,28 @@ paths:
           description: BAD REQUEST - invalid/incomplete request or body object
         500:
           description: INTERNAL SERVER ERROR - server encountered unexpected condition
+  /tenant/public/platform:
+    summary: 'Public platform branding'
+    description: >-
+      The branding every Träger without its own logo or colour inherits: technical tenant 0,
+      with image and colour gaps filled from the main tenant on a single-domain installation.
+      Used for mail to a Träger that does not exist yet (Träger-admin invite). Carries tenant id 0.
+    get:
+      tags:
+        - tenant-controller
+      summary: 'Gets the platform branding [Authorization: no-auth]'
+      operationId: getPublicPlatformBranding
+      responses:
+        200:
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestrictedTenantDTO'
+        404:
+          description: Neither a technical tenant 0 nor (single-domain) a main tenant to take branding from. An existing but empty platform branding answers 200 with an empty theming.
+        500:
+          description: INTERNAL SERVER ERROR - server encountered unexpected condition
   /tenant/public/ids:
     summary: 'Represents publicly allowed tenant data for a bounded set of ids'
     description: Existing tenants are returned; unknown ids are omitted and duplicate ids are normalized.

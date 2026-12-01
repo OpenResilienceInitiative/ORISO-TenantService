@@ -198,22 +198,45 @@ class PlatformLogoFromMainTenantIT {
         .andExpect(jsonPath("$.theming.associationLogo").value(png("platform-association")));
   }
 
+  /**
+   * #328, decided by the product owner on 2026-10-21 (supersedes the images-only rule of #300): a
+   * Träger without its own colour inherits the platform admin's colour from the main tenant, in the
+   * app and in mail. The secondary colour, login effect and assistant stay the Träger's own.
+   */
   @Test
-  void onlyImagesAreInheritedFromTheMainTenantNeverItsColours() throws Exception {
+  void aTraegerWithoutItsOwnColourInheritsTheMainTenantColoursButNotItsSecondary()
+      throws Exception {
     setLogo(2, png("platform-logo"));
     jdbc.update(
         "UPDATE TENANT SET theming_primary_color = '#123456', theming_accent = '#abcdef',"
-            + " theming_secondary_color = '#654321' WHERE id = 2");
+            + " theming_signal = '#b1005e', theming_secondary_color = '#654321' WHERE id = 2");
     jdbc.update(
         "UPDATE TENANT SET theming_primary_color = NULL, theming_accent = NULL,"
-            + " theming_secondary_color = NULL WHERE id IN (0, 1)");
+            + " theming_signal = NULL, theming_secondary_color = NULL WHERE id IN (0, 1)");
 
     mvc.perform(get("/tenant/public/id/1"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.theming.logo").value(png("platform-logo")))
-        .andExpect(jsonPath("$.theming.primaryColor").doesNotExist())
-        .andExpect(jsonPath("$.theming.accent").doesNotExist())
+        .andExpect(jsonPath("$.theming.primaryColor").value("#123456"))
+        .andExpect(jsonPath("$.theming.accent").value("#abcdef"))
+        .andExpect(jsonPath("$.theming.signal").value("#b1005e"))
         .andExpect(jsonPath("$.theming.secondaryColor").doesNotExist());
+    mvc.perform(get("/tenant/public/platform"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(0))
+        .andExpect(jsonPath("$.theming.primaryColor").value("#123456"))
+        .andExpect(jsonPath("$.theming.signal").value("#b1005e"));
+  }
+
+  @Test
+  void aTraegersOwnColourWinsOverTheInheritedOne() throws Exception {
+    jdbc.update("UPDATE TENANT SET theming_primary_color = '#123456' WHERE id = 2");
+    jdbc.update("UPDATE TENANT SET theming_primary_color = NULL WHERE id = 0");
+    jdbc.update("UPDATE TENANT SET theming_primary_color = '#00aa00' WHERE id = 1");
+
+    mvc.perform(get("/tenant/public/id/1"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.theming.primaryColor").value("#00aa00"));
   }
 
   @Test

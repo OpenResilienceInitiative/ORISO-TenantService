@@ -598,7 +598,131 @@ class TenantServiceFacadeTest {
     assertThat(platform.getLogo()).isEqualTo("technical-logo");
     assertThat(platform.getFavicon()).isEqualTo("main-icon");
     assertThat(platform.getAssociationLogo()).isEqualTo("main-association");
-    assertThat(platform.getPrimaryColor()).isNull();
+    // #328: a platform colour set on the main tenant is inherited like its images.
+    assertThat(platform.getPrimaryColor()).isEqualTo("#123456");
+  }
+
+  @Test
+  void
+      getPlatformBrandingTenant_Should_inheritTheMainTenantColours_When_theTechnicalTenantHasNoRow() {
+    givenSingleDomainWithMainTenant("app");
+    var main =
+        new Theming()
+            .logo("main-logo")
+            .primaryColor("#a5000a")
+            .accent("#fdeaea")
+            .signal("#b1005e")
+            .secondaryColor("#000000")
+            .assistantName("Main assistant");
+    var mainData = tenantDataWithTheming(main);
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.empty());
+    when(tenantService.findRestrictedTenantDataBySubdomain("app"))
+        .thenReturn(Optional.of(mainData));
+
+    RestrictedTenantDTO platform = tenantServiceFacade.getPlatformBrandingTenant().orElseThrow();
+
+    assertThat(platform.getId()).isZero();
+    assertThat(platform.getTheming().getPrimaryColor()).isEqualTo("#a5000a");
+    assertThat(platform.getTheming().getAccent()).isEqualTo("#fdeaea");
+    assertThat(platform.getTheming().getSignal()).isEqualTo("#b1005e");
+    assertThat(platform.getTheming().getSecondaryColor()).isNull();
+    assertThat(platform.getTheming().getAssistantName()).isNull();
+  }
+
+  @Test
+  void getPlatformBrandingTenant_Should_fillAColourGap_When_theTechnicalTenantHasAllImages() {
+    givenSingleDomainWithMainTenant("app");
+    var technical =
+        new Theming()
+            .logo("technical-logo")
+            .favicon("technical-icon")
+            .associationLogo("technical-association")
+            .primaryColor("#00796b")
+            .accent("#e0f2f1");
+    var main =
+        new Theming()
+            .logo("main-logo")
+            .favicon("main-icon")
+            .associationLogo("main-association")
+            .primaryColor("#a5000a")
+            .accent("#fdeaea")
+            .signal("#b1005e");
+    var technicalData = tenantDataWithTheming(technical);
+    var mainData = tenantDataWithTheming(main);
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.of(technicalData));
+    when(tenantService.findRestrictedTenantDataBySubdomain("app"))
+        .thenReturn(Optional.of(mainData));
+
+    Theming platform = tenantServiceFacade.getPlatformBrandingTenant().orElseThrow().getTheming();
+
+    assertThat(platform.getSignal()).isEqualTo("#b1005e");
+    assertThat(platform.getPrimaryColor()).isEqualTo("#00796b");
+    assertThat(platform.getAccent()).isEqualTo("#e0f2f1");
+    assertThat(platform.getLogo()).isEqualTo("technical-logo");
+    assertThat(platform.getFavicon()).isEqualTo("technical-icon");
+    assertThat(platform.getAssociationLogo()).isEqualTo("technical-association");
+  }
+
+  @Test
+  void getPlatformBrandingTenant_Should_stayPresentAndEmpty_When_theTechnicalTenantHasNoBranding() {
+    // Admin reads an empty platform as "no platform colour"; a 404 would make it fall back to the
+    // Träger's own colour (usePlatformBranding).
+    givenSingleDomainWithMainTenant("app");
+    var technicalData = tenantDataWithTheming(new Theming());
+    var mainData = tenantDataWithTheming(new Theming().secondaryColor("#000000"));
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.of(technicalData));
+    when(tenantService.findRestrictedTenantDataBySubdomain("app"))
+        .thenReturn(Optional.of(mainData));
+
+    RestrictedTenantDTO platform = tenantServiceFacade.getPlatformBrandingTenant().orElseThrow();
+
+    assertThat(platform.getId()).isZero();
+    assertThat(platform.getTheming().getPrimaryColor()).isNull();
+    assertThat(platform.getTheming().getLogo()).isNull();
+  }
+
+  @Test
+  void getPlatformBrandingTenant_Should_retryTheSettings_When_theyWereUnavailable() {
+    ReflectionTestUtils.setField(tenantServiceFacade, "multitenancyWithSingleDomain", true);
+    ReflectionTestUtils.setField(tenantServiceFacade, "mainTenantImagesCacheSeconds", 300L);
+    when(translationService.getCurrentLanguageContext()).thenReturn(DE);
+    var settings =
+        new com.vi.tenantservice.applicationsettingsservice.generated.web.model
+            .ApplicationSettingsDTO();
+    settings.setMainTenantSubdomainForSingleDomainMultitenancy(
+        new com.vi.tenantservice.applicationsettingsservice.generated.web.model.SettingDTO()
+            .value("app"));
+    when(applicationSettingsService.getApplicationSettings())
+        .thenThrow(new IllegalStateException("down"))
+        .thenReturn(settings);
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.empty());
+    var mainData = tenantDataWithTheming(new Theming().primaryColor("#a5000a"));
+    when(tenantService.findRestrictedTenantDataBySubdomain("app"))
+        .thenReturn(Optional.of(mainData));
+
+    assertThat(tenantServiceFacade.getPlatformBrandingTenant()).isEmpty();
+    assertThat(
+            tenantServiceFacade
+                .getPlatformBrandingTenant()
+                .orElseThrow()
+                .getTheming()
+                .getPrimaryColor())
+        .isEqualTo("#a5000a");
+  }
+
+  @Test
+  void getPlatformBrandingTenant_Should_keepTheTechnicalTenantColour_When_bothHaveOne() {
+    givenSingleDomainWithMainTenant("app");
+    var technicalData = tenantDataWithTheming(new Theming().primaryColor("#00796b"));
+    var mainData = tenantDataWithTheming(new Theming().primaryColor("#a5000a").logo("l"));
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.of(technicalData));
+    when(tenantService.findRestrictedTenantDataBySubdomain("app"))
+        .thenReturn(Optional.of(mainData));
+
+    Theming platform = tenantServiceFacade.getPlatformBrandingTenant().orElseThrow().getTheming();
+
+    assertThat(platform.getPrimaryColor()).isEqualTo("#00796b");
+    assertThat(platform.getLogo()).isEqualTo("l");
   }
 
   @Test
@@ -1104,6 +1228,26 @@ class TenantServiceFacadeTest {
     // then
     verify(tenantService).findTenantById(ID);
     verify(converter).toEntity(tenantEntity, sanitizedTenantDTO);
+    verify(tenantService).update(tenantEntity);
+  }
+
+  @Test
+  void updateTenant_Should_notReadThePlatformTheming_When_noThemeIsSubmitted() {
+    // given: a metadata-only save; unreadable tenant-0 settings must not be able to reject it.
+    sanitizedTenantDTO.setTheming(null);
+    when(tenantInputSanitizer.sanitize(tenantMultilingualDTO)).thenReturn(sanitizedTenantDTO);
+    when(tenantService.findTenantById(ID)).thenReturn(Optional.of(tenantEntity));
+    when(converter.toEntity(tenantEntity, sanitizedTenantDTO)).thenReturn(tenantEntity);
+    givenConsultingTypeReturnsConsultingTypeByTenantId();
+    when(tenantService.update(tenantEntity)).thenReturn(tenantEntity);
+    when(converter.toMultilingualDTO(tenantEntity)).thenReturn(sanitizedTenantDTO);
+
+    // when
+    tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
+
+    // then
+    verify(tenantService, never()).findRestrictedTenantDataById(0L);
+    verify(tenantService, never()).findTenantById(0L);
     verify(tenantService).update(tenantEntity);
   }
 

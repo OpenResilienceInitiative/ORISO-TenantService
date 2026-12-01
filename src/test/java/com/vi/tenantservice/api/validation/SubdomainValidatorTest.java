@@ -38,6 +38,30 @@ class SubdomainValidatorTest {
   }
 
   @ParameterizedTest
+  @ValueSource(strings = {"platform", "ids", "single", "dpia"})
+  void validateOnCreate_Should_reject_subdomainsShadowedByALiteralPublicRoute(String subdomain) {
+    var exception =
+        assertThrows(TenantValidationException.class, () -> validator.validateOnCreate(subdomain));
+
+    assertEquals(HttpStatusExceptionReason.SUBDOMAIN_INVALID, exception.getStatusExceptionReason());
+  }
+
+  @Test
+  void validateOnUpdate_Should_keepAStoredReservedSubdomainEditable() {
+    assertDoesNotThrow(() -> validator.validateOnUpdate("platform", "platform"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"platform", "ids", "single", "dpia"})
+  void validateOnUpdate_Should_reject_aChangeToAReservedSubdomain(String reserved) {
+    var exception =
+        assertThrows(
+            TenantValidationException.class, () -> validator.validateOnUpdate(reserved, "caritas"));
+
+    assertEquals(HttpStatusExceptionReason.SUBDOMAIN_INVALID, exception.getStatusExceptionReason());
+  }
+
+  @ParameterizedTest
   @NullAndEmptySource
   @ValueSource(strings = {"   "})
   void validateOnCreate_Should_accept_blankSubdomains(String subdomain) {
