@@ -11,17 +11,21 @@ env:
   IMAGE_NAME: oriso-tenantservice
   RELEASE_PREFIX: release/tenantservice-
 
-permissions:
-  contents: write
-  packages: write
-  id-token: write
-  attestations: write
+# Deny by default; each job asks for what it needs. Helm#543
+permissions: {}
 
 jobs:
   release:
     name: validate, tag and publish release image
     if: ${{ github.event.deleted == false }}
     runs-on: ubuntu-latest
+    # Helm#543: publishing needs a maintainer's approval in the `release` environment.
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
 
     steps:
       - name: Checkout release branch
