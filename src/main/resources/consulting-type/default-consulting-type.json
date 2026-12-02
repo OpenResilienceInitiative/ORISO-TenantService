@@ -14,7 +14,15 @@
   "registration": {
     "minPostcodeSize": 5,
     "autoSelectAgency": false,
-    "autoSelectPostcode": true
+    "autoSelectPostcode": true,
+    "mandatoryFields": {
+      "age": false,
+      "state": false
+    },
+    "notes": {
+      "agencySelection": null,
+      "password": null
+    }
   },
   "groupChat": {
     "isGroupChat": false
@@ -23,7 +31,8 @@
     "whiteSpotAgencyAssigned": false
   },
   "welcomeMessage": {
-    "sendWelcomeMessage": false
+    "sendWelcomeMessage": false,
+    "welcomeMessageText": ""
   },
   "sessionDataInitializing": {
     "addictiveDrugs": false,
