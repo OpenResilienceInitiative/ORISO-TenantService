@@ -137,6 +137,8 @@ public class EffectivePermissionSettingsApplier {
               "featureMediaAiScanSupervisionChatsEnabled",
               Settings::setFeatureMediaAiScanSupervisionChatsEnabled),
           Map.entry(
+              "featureMultipleSupervisorsEnabled", Settings::setFeatureMultipleSupervisorsEnabled),
+          Map.entry(
               "featureTeamDiscussionAfterAcceptEnabled",
               Settings::setFeatureTeamDiscussionAfterAcceptEnabled),
           Map.entry("featureTeamDiscussionEnabled", Settings::setFeatureTeamDiscussionEnabled),
@@ -369,6 +371,9 @@ public class EffectivePermissionSettingsApplier {
           new ToggleBinding(
               TenantAdminAllowedPermissionToggles::getMediaAiScanSupervisionChats,
               Settings::setFeatureMediaAiScanSupervisionChatsEnabled),
+          new ToggleBinding(
+              TenantAdminAllowedPermissionToggles::getMultipleSupervisors,
+              Settings::setFeatureMultipleSupervisorsEnabled),
           new ToggleBinding(
               TenantAdminAllowedPermissionToggles::getTeamDiscussionAfterAccept,
               Settings::setFeatureTeamDiscussionAfterAcceptEnabled),

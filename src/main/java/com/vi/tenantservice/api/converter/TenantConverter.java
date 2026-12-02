@@ -223,6 +223,7 @@ public class TenantConverter {
         .featureMediaAiScanGroupChatsEnabled(settings.getFeatureMediaAiScanGroupChatsEnabled())
         .featureMediaAiScanSupervisionChatsEnabled(
             settings.getFeatureMediaAiScanSupervisionChatsEnabled())
+        .featureMultipleSupervisorsEnabled(settings.getFeatureMultipleSupervisorsEnabled())
         .featureTeamDiscussionAfterAcceptEnabled(
             settings.getFeatureTeamDiscussionAfterAcceptEnabled())
         .featureVideoCallsTeamDiscussionsEnabled(
@@ -666,6 +667,7 @@ public class TenantConverter {
             tenantSettings.getFeatureMediaAiScanGroupChatsEnabled())
         .featureMediaAiScanSupervisionChatsEnabled(
             tenantSettings.getFeatureMediaAiScanSupervisionChatsEnabled())
+        .featureMultipleSupervisorsEnabled(tenantSettings.getFeatureMultipleSupervisorsEnabled())
         .featureTeamDiscussionAfterAcceptEnabled(
             tenantSettings.getFeatureTeamDiscussionAfterAcceptEnabled())
         .featureVideoCallsTeamDiscussionsEnabled(
@@ -783,6 +785,7 @@ public class TenantConverter {
         .mediaAiScanGroupChats(nullAsTrue(allowedPermissionToggles.getMediaAiScanGroupChats()))
         .mediaAiScanSupervisionChats(
             nullAsTrue(allowedPermissionToggles.getMediaAiScanSupervisionChats()))
+        .multipleSupervisors(nullAsTrue(allowedPermissionToggles.getMultipleSupervisors()))
         .teamDiscussionAfterAccept(
             nullAsTrue(allowedPermissionToggles.getTeamDiscussionAfterAccept()))
         .teamDiscussion(nullAsTrue(allowedPermissionToggles.getTeamDiscussion()))
@@ -942,6 +945,7 @@ public class TenantConverter {
             nullAsTrue(allowedPermissionTogglesSettings.getMediaAiScanGroupChats()))
         .mediaAiScanSupervisionChats(
             nullAsTrue(allowedPermissionTogglesSettings.getMediaAiScanSupervisionChats()))
+        .multipleSupervisors(nullAsTrue(allowedPermissionTogglesSettings.getMultipleSupervisors()))
         .teamDiscussionAfterAccept(
             nullAsTrue(allowedPermissionTogglesSettings.getTeamDiscussionAfterAccept()))
         .teamDiscussion(nullAsTrue(allowedPermissionTogglesSettings.getTeamDiscussion()))
@@ -1030,6 +1034,7 @@ public class TenantConverter {
         .mediaAiScanGroupChats(nullAsFalse(allowedPermissionToggles.getMediaAiScanGroupChats()))
         .mediaAiScanSupervisionChats(
             nullAsFalse(allowedPermissionToggles.getMediaAiScanSupervisionChats()))
+        .multipleSupervisors(nullAsFalse(allowedPermissionToggles.getMultipleSupervisors()))
         .teamDiscussionAfterAccept(
             nullAsFalse(allowedPermissionToggles.getTeamDiscussionAfterAccept()))
         .teamDiscussion(nullAsFalse(allowedPermissionToggles.getTeamDiscussion()))
@@ -1146,6 +1151,7 @@ public class TenantConverter {
             nullAsFalse(allowedPermissionTogglesSettings.getMediaAiScanGroupChats()))
         .mediaAiScanSupervisionChats(
             nullAsFalse(allowedPermissionTogglesSettings.getMediaAiScanSupervisionChats()))
+        .multipleSupervisors(nullAsFalse(allowedPermissionTogglesSettings.getMultipleSupervisors()))
         .teamDiscussionAfterAccept(
             nullAsFalse(allowedPermissionTogglesSettings.getTeamDiscussionAfterAccept()))
         .teamDiscussion(nullAsFalse(allowedPermissionTogglesSettings.getTeamDiscussion()))

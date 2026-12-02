@@ -3149,6 +3149,9 @@ components:
           type: boolean
           example: "false"
           description: "AI media scan when a user is in supervision mode."
+        featureMultipleSupervisorsEnabled:
+          type: boolean
+          description: Multiple supervisors require explicit tenant and agency consent.
         featureTeamDiscussionAfterAcceptEnabled:
           type: boolean
           example: "false"
@@ -3750,6 +3753,7 @@ components:
         - featureMediaAiScanOneOnOneChatsEnabled
         - featureMediaAiScanGroupChatsEnabled
         - featureMediaAiScanSupervisionChatsEnabled
+        - featureMultipleSupervisorsEnabled
         - featureTeamDiscussionAfterAcceptEnabled
         - featureTeamDiscussionEnabled
         - featureVideoCallsTeamDiscussionsEnabled
@@ -4116,6 +4120,9 @@ components:
         mediaAiScanSupervisionChats:
           type: boolean
           example: "true"
+        multipleSupervisors:
+          type: boolean
+          description: Permission to configure multiple supervisors.
         teamDiscussionAfterAccept:
           type: boolean
           example: "true"
