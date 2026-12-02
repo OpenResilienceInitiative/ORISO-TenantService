@@ -239,6 +239,11 @@ public class EffectivePermissionSettingsApplier {
       Function<TenantAdminAllowedPermissionToggles, Boolean> getter,
       BiConsumer<Settings, Boolean> setter) {}
 
+  private static final ToggleBinding MULTIPLE_SUPERVISORS =
+      new ToggleBinding(
+          TenantAdminAllowedPermissionToggles::getMultipleSupervisors,
+          Settings::setFeatureMultipleSupervisorsEnabled);
+
   // One binding per conversation feature: the toggle getter <-> the Settings feature-flag setter it
   // governs. Mirrors ORISO-Admin's TOGGLE_KEY_TO_FIELD (note the irregular threadsOneOnOneChats ->
   // featureThreadsOneOnOneEnabled).
@@ -371,9 +376,7 @@ public class EffectivePermissionSettingsApplier {
           new ToggleBinding(
               TenantAdminAllowedPermissionToggles::getMediaAiScanSupervisionChats,
               Settings::setFeatureMediaAiScanSupervisionChatsEnabled),
-          new ToggleBinding(
-              TenantAdminAllowedPermissionToggles::getMultipleSupervisors,
-              Settings::setFeatureMultipleSupervisorsEnabled),
+          MULTIPLE_SUPERVISORS,
           new ToggleBinding(
               TenantAdminAllowedPermissionToggles::getTeamDiscussionAfterAccept,
               Settings::setFeatureTeamDiscussionAfterAcceptEnabled),
@@ -411,6 +414,8 @@ public class EffectivePermissionSettingsApplier {
     for (ToggleBinding binding : BINDINGS) {
       if (allowed != null && Boolean.FALSE.equals(binding.getter().apply(allowed))) {
         binding.setter().accept(settings, false);
+        // Explicit denial wins for the opt-in, even with conflicting legacy controls.
+        if (binding == MULTIPLE_SUPERVISORS) continue;
       }
       if (enforced != null && Boolean.TRUE.equals(binding.getter().apply(enforced))) {
         binding.setter().accept(settings, true);
