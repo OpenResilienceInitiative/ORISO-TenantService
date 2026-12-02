@@ -13,6 +13,7 @@ import com.vi.tenantservice.consultingtypeservice.generated.ApiClient;
 import com.vi.tenantservice.consultingtypeservice.generated.web.ConsultingTypeControllerApi;
 import com.vi.tenantservice.consultingtypeservice.generated.web.model.ConsultingTypeDTO;
 import com.vi.tenantservice.consultingtypeservice.generated.web.model.FullConsultingTypeResponseDTO;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -108,5 +109,27 @@ class ConsultingTypeServiceDefaultTest {
     assertThat(registration.getMandatoryFields().getAge()).isFalse();
     assertThat(registration.getMandatoryFields().getState()).isFalse();
     assertThat(sent.getValue().getWelcomeMessage().getWelcomeMessageText()).isNotNull();
+  }
+
+  /**
+   * The ConsultingTypeService maps its create response without null checks on {@code roles}, {@code
+   * roles.consultant} and {@code urls}; it stores the consulting type first, so a missing block
+   * leaves an orphan and answers 500 (J03 on Dev, 2 Dec, after #426).
+   */
+  @Test
+  void sendsTheRolesAndUrlsBlocksTheCreateResponseNeeds() {
+    ReflectionTestUtils.setField(service, "defaultConsultingTypesFilePath", "");
+    when(controllerApi.createConsultingType(any()))
+        .thenReturn(new FullConsultingTypeResponseDTO().id(45));
+
+    service.createDefaultConsultingTypes(10L);
+
+    var sent = ArgumentCaptor.forClass(ConsultingTypeDTO.class);
+    verify(controllerApi).createConsultingType(sent.capture());
+    assertThat(sent.getValue().getUrls()).isNotNull();
+    assertThat(sent.getValue().getRoles()).isNotNull();
+    assertThat(sent.getValue().getRoles().getConsultant()).isNotNull();
+    assertThat(sent.getValue().getRoles().getConsultant().getRoleSets())
+        .containsEntry("defaultRole", List.of("consultant"));
   }
 }
