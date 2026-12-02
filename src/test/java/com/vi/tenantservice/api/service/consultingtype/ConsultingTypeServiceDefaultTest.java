@@ -5,6 +5,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vi.tenantservice.api.config.apiclient.ConsultingTypeServiceApiControllerFactory;
 import com.vi.tenantservice.api.service.ConfigurationFileLoader;
 import com.vi.tenantservice.api.service.httpheader.SecurityHeaderSupplier;
@@ -131,5 +133,59 @@ class ConsultingTypeServiceDefaultTest {
     assertThat(sent.getValue().getRoles().getConsultant()).isNotNull();
     assertThat(sent.getValue().getRoles().getConsultant().getRoleSets())
         .containsEntry("defaultRole", List.of("consultant"));
+  }
+
+  /**
+   * Every path the ConsultingTypeService create path dereferences without a null check, read from
+   * the JSON this service actually sends: ConsultingTypeConverter.convert(ConsultingTypeDTO) and
+   * FullConsultingTypeMapper / ConsultingTypeMapper (CTS dev, 2 Dec). Mandatory blocks must exist;
+   * an optional block that is sent must be complete, or the CTS stores the type and answers 500.
+   */
+  @Test
+  void bundledDefaultCoversEveryPathTheConsultingTypeServiceDereferences() throws Exception {
+    ReflectionTestUtils.setField(service, "defaultConsultingTypesFilePath", "");
+    when(controllerApi.createConsultingType(any()))
+        .thenReturn(new FullConsultingTypeResponseDTO().id(46));
+
+    service.createDefaultConsultingTypes(11L);
+
+    var sent = ArgumentCaptor.forClass(ConsultingTypeDTO.class);
+    verify(controllerApi).createConsultingType(sent.capture());
+    JsonNode wire = new ObjectMapper().valueToTree(sent.getValue());
+
+    // Mandatory: dereferenced unconditionally by the converter or the response mapper.
+    assertThat(wire.path("slug").asText()).isNotBlank();
+    assertPresent(wire, "registration", "notes");
+    assertPresent(wire, "registration", "mandatoryFields");
+    assertPresent(wire, "urls");
+    assertThat(wire.path("roles").path("consultant").isObject()).isTrue();
+    assertThat(wire.path("roles").path("consultant").size()).isPositive();
+
+    // Optional: null is safe, but a block that is sent must carry its nested paths.
+    assertCompleteIfSent(wire, "notifications", "teamSessions", "newMessage");
+    assertCompleteIfSent(wire, "welcomeScreen", "anonymous");
+    assertCompleteIfSent(wire, "requiredComponents", "age", "options");
+    assertCompleteIfSent(wire, "requiredComponents", "state");
+  }
+
+  private static void assertPresent(JsonNode root, String... path) {
+    JsonNode node = root;
+    for (String segment : path) {
+      node = node.path(segment);
+      assertThat(node.isMissingNode() || node.isNull())
+          .as("CTS dereferences %s", String.join(".", path))
+          .isFalse();
+    }
+  }
+
+  private static void assertCompleteIfSent(JsonNode root, String block, String... nested) {
+    JsonNode node = root.path(block);
+    if (node.isMissingNode() || node.isNull()) {
+      return;
+    }
+    String[] path = new String[nested.length + 1];
+    path[0] = block;
+    System.arraycopy(nested, 0, path, 1, nested.length);
+    assertPresent(root, path);
   }
 }
