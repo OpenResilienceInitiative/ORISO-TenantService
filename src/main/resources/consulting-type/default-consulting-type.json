@@ -40,5 +40,16 @@
     "gender": false,
     "relation": false,
     "state": false
+  },
+  "roles": {
+    "consultant": {
+      "defaultRole": [
+        "consultant"
+      ]
+    }
+  },
+  "urls": {
+    "requiredAidMissingRedirectUrl": null,
+    "registrationPostcodeFallbackUrl": null
   }
 }
