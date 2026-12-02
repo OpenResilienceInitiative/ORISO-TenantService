@@ -35,6 +35,16 @@ public interface TenantRepository
       @Param("active") Boolean active,
       @Param("updatedAt") LocalDateTime updatedAt);
 
+  /** Platform approval of a Träger (T-W12); a Träger marked for deletion is left untouched. */
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query(
+      "UPDATE TenantEntity t SET t.approved = :approved, t.updateDate = :updatedAt "
+          + "WHERE t.id = :id AND t.deleteDate IS NULL")
+  int updatePlatformApproval(
+      @Param("id") Long id,
+      @Param("approved") Boolean approved,
+      @Param("updatedAt") LocalDateTime updatedAt);
+
   /**
    * Marks a Träger for deletion and switches it off in one conditional update, so of two
    * overlapping deletions only the first sets the date (ORISO-Admin#1525).
@@ -126,7 +136,7 @@ public interface TenantRepository
               + "t.settings, "
               + "t.createDate, "
               + "t.updateDate, "
-              + "t.dataProtectionOfficer, t.active, t.deleteDate) "
+              + "t.dataProtectionOfficer, t.active, t.approved, t.deleteDate) "
               + "FROM TenantEntity t WHERE t.id = :id")
   TenantDataView findTenantDataById(@Param("id") Long id);
 
@@ -169,7 +179,7 @@ public interface TenantRepository
               + "t.settings, "
               + "t.createDate, "
               + "t.updateDate, "
-              + "t.dataProtectionOfficer, t.active, t.deleteDate) "
+              + "t.dataProtectionOfficer, t.active, t.approved, t.deleteDate) "
               + "FROM TenantEntity t")
   List<TenantDataView> findAllTenantData();
 
@@ -203,7 +213,7 @@ public interface TenantRepository
               + "t.contentTermsAndConditions, "
               + "t.contentTermsAndConditionsActivationDate, "
               + "t.settings, "
-              + "t.dataProtectionOfficer, t.active) "
+              + "t.dataProtectionOfficer, t.active, t.approved) "
               + "FROM TenantEntity t WHERE t.subdomain = :subdomain")
   TenantRestrictedDataView findRestrictedDataBySubdomain(@Param("subdomain") String subdomain);
 
@@ -232,7 +242,7 @@ public interface TenantRepository
               + "t.contentTermsAndConditions, "
               + "t.contentTermsAndConditionsActivationDate, "
               + "t.settings, "
-              + "t.dataProtectionOfficer, t.active) "
+              + "t.dataProtectionOfficer, t.active, t.approved) "
               + "FROM TenantEntity t WHERE t.id = :id")
   TenantRestrictedDataView findRestrictedDataById(@Param("id") Long id);
 
@@ -261,7 +271,7 @@ public interface TenantRepository
               + "t.contentTermsAndConditions, "
               + "t.contentTermsAndConditionsActivationDate, "
               + "t.settings, "
-              + "t.dataProtectionOfficer, t.active) "
+              + "t.dataProtectionOfficer, t.active, t.approved) "
               + "FROM TenantEntity t WHERE t.id IN :ids")
   List<TenantRestrictedDataView> findRestrictedDataByIdIn(@Param("ids") Set<Long> ids);
 

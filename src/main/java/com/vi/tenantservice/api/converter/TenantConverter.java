@@ -274,7 +274,9 @@ public class TenantConverter {
         "contentErstantwortFreeNotice",
         "contentErstantwortClosing",
         "erstantwortResponseDeadlineDays",
-        "active");
+        "active",
+        // T-W12: only the platform approval command changes it, never a tenant update
+        "approved");
     if (tenantDTO.getActive() != null) {
       targetEntity.setActive(tenantDTO.getActive());
     }
@@ -472,6 +474,7 @@ public class TenantConverter {
             .id(tenant.getId())
             .subdomain(tenant.getSubdomain())
             .active(tenant.getActive())
+            .approved(tenant.getApproved())
             .address(tenant.getAddress())
             .description(tenant.getDescription())
             .legalName(tenant.getLegalName())
@@ -495,6 +498,7 @@ public class TenantConverter {
     var tenantDTO =
         new TenantDTO(tenant.getId(), tenant.getName(), tenant.getSubdomain())
             .active(tenant.getActive())
+            .approved(tenant.getApproved())
             .address(tenant.getAddress())
             .description(tenant.getDescription())
             .legalName(tenant.getLegalName())
@@ -1223,6 +1227,7 @@ public class TenantConverter {
         .theming(toThemingDTO(tenant))
         .subdomain(tenant.getSubdomain())
         .active(tenant.getActive())
+        .approved(tenant.getApproved())
         .settings(getRestrictedPublicSettings(tenant));
   }
 
@@ -1409,6 +1414,7 @@ public class TenantConverter {
     var adminTenantDTO =
         new AdminTenantDTO(tenant.getId(), tenant.getName(), tenant.getSubdomain())
             .active(tenant.getActive())
+            .approved(tenant.getApproved())
             .address(tenant.getAddress())
             .description(tenant.getDescription())
             .beraterCount(tenant.getLicensingAllowedNumberOfUsers());

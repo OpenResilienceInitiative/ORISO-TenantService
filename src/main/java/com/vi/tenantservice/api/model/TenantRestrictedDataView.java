@@ -32,4 +32,5 @@ public class TenantRestrictedDataView implements TenantRestrictedData {
   private final String settings;
   private final String dataProtectionOfficer;
   private final Boolean active;
+  private final Boolean approved;
 }

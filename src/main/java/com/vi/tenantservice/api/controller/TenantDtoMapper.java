@@ -48,6 +48,7 @@ public class TenantDtoMapper {
           response.setId((Long) tenantMap.get("id"));
           response.setName((String) tenantMap.get("name"));
           response.setActive((Boolean) tenantMap.get("active"));
+          response.setApproved((Boolean) tenantMap.get("approved"));
           response.setSubdomain((String) tenantMap.get("subdomain"));
           response.setBeraterCount((Integer) tenantMap.get("beraterCount"));
           response.setAdminEmails((List<String>) tenantMap.get("adminEmails"));
