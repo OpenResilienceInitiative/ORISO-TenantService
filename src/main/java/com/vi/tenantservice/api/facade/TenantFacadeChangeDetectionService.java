@@ -305,6 +305,11 @@ public class TenantFacadeChangeDetectionService {
       resultList.add(TenantSetting.FEATURE_MEDIA_AI_SCAN_SUPERVISION_CHATS_ENABLED);
     }
     if (isChanged(
+        inputSettings.getFeatureMultipleSupervisorsEnabled(),
+        existingSettingsToCompare.getFeatureMultipleSupervisorsEnabled())) {
+      resultList.add(TenantSetting.FEATURE_MULTIPLE_SUPERVISORS_ENABLED);
+    }
+    if (isChanged(
         inputSettings.getFeatureTeamDiscussionAfterAcceptEnabled(),
         existingSettingsToCompare.getFeatureTeamDiscussionAfterAcceptEnabled())) {
       resultList.add(TenantSetting.FEATURE_TEAM_DISCUSSION_AFTER_ACCEPT_ENABLED);

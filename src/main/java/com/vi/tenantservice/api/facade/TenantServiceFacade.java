@@ -995,6 +995,10 @@ public class TenantServiceFacade {
   private static final List<StoredOptOutFlag> STORED_OPT_OUT_FLAGS =
       List.of(
           new StoredOptOutFlag(
+              Settings::getFeatureMultipleSupervisorsEnabled,
+              TenantSettings::getFeatureMultipleSupervisorsEnabled,
+              TenantSettings::setFeatureMultipleSupervisorsEnabled),
+          new StoredOptOutFlag(
               Settings::getFeatureAgencyLinkLabelEnabled,
               TenantSettings::getFeatureAgencyLinkLabelEnabled,
               TenantSettings::setFeatureAgencyLinkLabelEnabled),

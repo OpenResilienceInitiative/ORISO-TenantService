@@ -139,6 +139,7 @@ public class TenantSettings {
   Boolean featureMediaAiScanOneOnOneChatsEnabled;
   Boolean featureMediaAiScanGroupChatsEnabled;
   Boolean featureMediaAiScanSupervisionChatsEnabled;
+  Boolean featureMultipleSupervisorsEnabled;
   Boolean featureTeamDiscussionAfterAcceptEnabled;
   Boolean featureVideoCallsTeamDiscussionsEnabled;
   Boolean featureAudioCallsTeamDiscussionsEnabled;
@@ -263,6 +264,7 @@ public class TenantSettings {
               Map.entry("featureMediaAiScanOneOnOneChatsEnabled", false),
               Map.entry("featureMediaAiScanGroupChatsEnabled", false),
               Map.entry("featureMediaAiScanSupervisionChatsEnabled", false),
+              Map.entry("featureMultipleSupervisorsEnabled", false),
               Map.entry("featureTeamDiscussionAfterAcceptEnabled", false),
               Map.entry("featureVideoCallsTeamDiscussionsEnabled", true),
               Map.entry("featureAudioCallsTeamDiscussionsEnabled", true),
@@ -613,6 +615,10 @@ public class TenantSettings {
     if (featureMediaAiScanSupervisionChatsEnabled == null) {
       featureMediaAiScanSupervisionChatsEnabled =
           BOOLEAN_FIELD_DEFAULTS.get("featureMediaAiScanSupervisionChatsEnabled");
+    }
+    if (featureMultipleSupervisorsEnabled == null) {
+      featureMultipleSupervisorsEnabled =
+          BOOLEAN_FIELD_DEFAULTS.get("featureMultipleSupervisorsEnabled");
     }
     if (featureTeamDiscussionAfterAcceptEnabled == null) {
       featureTeamDiscussionAfterAcceptEnabled =

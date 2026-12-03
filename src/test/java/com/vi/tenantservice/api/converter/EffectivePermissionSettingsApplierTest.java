@@ -16,6 +16,23 @@ class EffectivePermissionSettingsApplierTest {
       new EffectivePermissionSettingsApplier();
 
   @Test
+  void conflictingLegacyControlsNeverPermitMultipleSupervisors() {
+    var settings = new Settings().featureMultipleSupervisorsEnabled(true);
+    var allowed = new TenantAdminAllowedPermissionToggles().multipleSupervisors(false);
+    var enforced = new TenantAdminAllowedPermissionToggles().multipleSupervisors(true);
+    applier.applyTo(
+        settings,
+        new TenantAdminControls()
+            .allowedPermissionToggles(allowed)
+            .enforcedPermissionToggles(enforced));
+    assertThat(settings.getFeatureMultipleSupervisorsEnabled()).isFalse();
+    var policies =
+        com.vi.tenantservice.api.policy.LegacyPermissionPolicyMapper.complete(
+            Map.of(), allowed, enforced);
+    assertThat(policies.get("featureMultipleSupervisorsEnabled").value()).isFalse();
+  }
+
+  @Test
   void applyTo_should_forceFeatureOff_whenUpperRoleDisallowsIt() {
     var settings = new Settings().featureVideoCallsEnabled(true);
     var controls =
