@@ -8,6 +8,8 @@ public interface TenantRestrictedData {
 
   Boolean getActive();
 
+  Boolean getApproved();
+
   String getName();
 
   String getSubdomain();

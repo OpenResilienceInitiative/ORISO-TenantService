@@ -37,7 +37,7 @@
         <h2.version>2.5.252</h2.version>
         <!-- Same version as ORISO-UserService, which already uses this pair. -->
         <testcontainers.version>1.21.4</testcontainers.version>
-        <owasp.java.html.sanitizer>20211018.2</owasp.java.html.sanitizer>
+        <owasp.java.html.sanitizer>20260101.1</owasp.java.html.sanitizer>
         <liquibase.maven.plugin.version>4.33.0</liquibase.maven.plugin.version>
         <openapi.generator.maven.version>7.27.0</openapi.generator.maven.version>
         <jackson.databind.nullable.version>0.2.13</jackson.databind.nullable.version>

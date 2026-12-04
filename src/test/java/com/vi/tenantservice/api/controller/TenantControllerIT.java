@@ -856,6 +856,34 @@ class TenantControllerIT {
   }
 
   @Test
+  void multipleSupervisorOptInSurvivesOlderClientUpdateUntilExplicitlyDisabled() throws Exception {
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    var request =
+        (com.fasterxml.jackson.databind.node.ObjectNode)
+            mapper.readTree(multilingualTenantTestDataBuilder.tenantDTO().withSettings().jsonify());
+    var settings = (com.fasterxml.jackson.databind.node.ObjectNode) request.get("settings");
+    String field = "featureMultipleSupervisorsEnabled";
+    settings.put(field, true);
+    putTenant1AsTenantAdmin(request.toString()).andExpect(status().isOk());
+    settings.remove(field);
+    putTenant1AsTenantAdmin(request.toString()).andExpect(status().isOk());
+    org.assertj.core.api.Assertions.assertThat(
+            mapper
+                .readTree(tenantRepository.findById(1L).orElseThrow().getSettings())
+                .path(field)
+                .asBoolean())
+        .isTrue();
+    settings.put(field, false);
+    putTenant1AsTenantAdmin(request.toString()).andExpect(status().isOk());
+    org.assertj.core.api.Assertions.assertThat(
+            mapper
+                .readTree(tenantRepository.findById(1L).orElseThrow().getSettings())
+                .path(field)
+                .asBoolean())
+        .isFalse();
+  }
+
+  @Test
   void collectionOptOutSurvivesAnOlderClientUpdateAndAgreesWithPublicPolicies() throws Exception {
     var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
     var keys =

@@ -4,11 +4,15 @@ import com.vi.tenantservice.api.model.TenantEntity;
 import com.vi.tenantservice.api.model.TenantLegalDraftKind;
 import com.vi.tenantservice.api.model.TenantLegalTextVersionEntity;
 import com.vi.tenantservice.api.repository.TenantLegalTextVersionRepository;
+import com.vi.tenantservice.api.util.JsonConverter;
+import com.vi.tenantservice.api.validation.InputSanitizer;
 import com.vi.tenantservice.config.security.AuthorisationService;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 import lombok.NonNull;
@@ -29,6 +33,7 @@ public class TenantLegalVersionService {
 
   private final @NonNull TenantLegalTextVersionRepository repository;
   private final @NonNull AuthorisationService authorisationService;
+  private final @NonNull InputSanitizer inputSanitizer;
 
   /** The published wordings before a save, captured before the converter mutates the entity. */
   public record PublishedLegalTexts(String impressum, String privacy) {
@@ -60,7 +65,7 @@ public class TenantLegalVersionService {
   }
 
   private void record(Long tenantId, TenantLegalDraftKind kind, String before, String after) {
-    if (tenantId == null || Objects.equals(before, after)) {
+    if (tenantId == null || sameWording(before, after)) {
       return;
     }
     List<TenantLegalTextVersionEntity> open = repository.findLockedOpen(tenantId, kind);
@@ -73,7 +78,7 @@ public class TenantLegalVersionService {
       }
       return;
     }
-    if (open.stream().anyMatch(version -> after.equals(version.getContent()))) {
+    if (open.stream().anyMatch(version -> sameWording(version.getContent(), after))) {
       return;
     }
     LocalDateTime now = now();
@@ -87,6 +92,43 @@ public class TenantLegalVersionService {
             .publishedAt(now)
             .publishedBy(publisher())
             .build());
+  }
+
+  /**
+   * The Admin publishes one legal text with a full-tenant PUT built from a fresh read, so the other
+   * text comes back as read (ORISO-Admin#1724). That echo passes the sanitiser and the converter
+   * again, which rewrite a value stored in an older form (JSON spacing or key order, markup the
+   * sanitiser normalises), although the wording is the same. Compared in that canonical form, the
+   * echo is no publication.
+   */
+  private boolean sameWording(String stored, String saved) {
+    if (Objects.equals(stored, saved)) {
+      return true;
+    }
+    if (isBlank(stored) || isBlank(saved)) {
+      return false;
+    }
+    var canonicalStored = canonical(stored);
+    return canonicalStored != null && canonicalStored.equals(canonical(saved));
+  }
+
+  /** The language map as the update path would store it; {@code null} when it is not one. */
+  private Map<String, String> canonical(String content) {
+    try {
+      var canonical = new HashMap<String, String>();
+      JsonConverter.convertMapFromJson(content)
+          .forEach(
+              (language, text) ->
+                  canonical.put(
+                      language,
+                      text == null
+                          ? null
+                          : inputSanitizer.sanitizeAllowingFormattingAndLinks(text)));
+      return canonical;
+    } catch (RuntimeException e) {
+      log.debug("Legal text is not a language map; comparing it verbatim", e);
+      return null;
+    }
   }
 
   private String publisher() {

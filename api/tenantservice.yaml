@@ -757,6 +757,33 @@ paths:
                 $ref: '#/components/schemas/TranslationErrorDTO'
         500:
           description: INTERNAL SERVER ERROR - server encountered unexpected condition
+  /tenantadmin/{id}/approval:
+    put:
+      tags: [tenant-controller]
+      summary: 'Approve a Träger from public onboarding, or withdraw the approval [Authorization: platform administrator]'
+      operationId: updateTenantPlatformApproval
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TenantApprovalUpdateDTO'}
+      responses:
+        '200':
+          description: Persisted platform approval
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TenantApprovalDTO'}
+        '400': {description: Invalid approval request}
+        '403': {description: Only the platform administrator may approve a Träger}
+        '404': {description: Tenant not found}
+        '409': {description: Tenant marked for deletion}
+      security:
+        - Bearer: []
   /tenantadmin/{id}/status:
     put:
       tags: [tenant-controller]
@@ -1937,6 +1964,17 @@ paths:
           description: INTERNAL SERVER ERROR - server encountered unexpected condition
 components:
   schemas:
+    TenantApprovalUpdateDTO:
+      type: object
+      required: [approved]
+      properties:
+        approved: {type: boolean}
+    TenantApprovalDTO:
+      type: object
+      required: [id, approved]
+      properties:
+        id: {type: integer, format: int64}
+        approved: {type: boolean}
     TenantOperationalStatusUpdateDTO:
       type: object
       required: [active]
@@ -2330,6 +2368,10 @@ components:
         active:
           type: boolean
           description: Operational status of this Träger. Existing and new tenants start active; omission on update preserves the stored status. Only the matching Träger-admin may change status after creation. Independent of legal agreement state.
+        approved:
+          type: boolean
+          readOnly: true
+          description: 'Platform approval of this Träger (T-W12). A Träger created through public onboarding starts unapproved; its Beratungsstellen are not offered to askers until the platform administrator approves it via PUT /tenantadmin/{id}/approval. Read-only here, ignored on create and update.'
         id:
           type: integer
           format: int64
@@ -2394,6 +2436,10 @@ components:
             active:
               type: boolean
               description: Operational status of this Träger. Existing and new tenants start active; omission on update preserves the stored status. Only the matching Träger-admin may change status after creation. Independent of legal agreement state.
+            approved:
+              type: boolean
+              readOnly: true
+              description: 'Platform approval of this Träger (T-W12). A Träger created through public onboarding starts unapproved; its Beratungsstellen are not offered to askers until the platform administrator approves it via PUT /tenantadmin/{id}/approval. Read-only here, ignored on create and update.'
             id:
               type: integer
               format: int64
@@ -2564,6 +2610,10 @@ components:
         active:
           type: boolean
           description: Operational status of this Träger. Existing and new tenants start active; omission on update preserves the stored status. Only the matching Träger-admin may change status after creation. Independent of legal agreement state.
+        approved:
+          type: boolean
+          readOnly: true
+          description: 'Platform approval of this Träger (T-W12). A Träger created through public onboarding starts unapproved; its Beratungsstellen are not offered to askers until the platform administrator approves it via PUT /tenantadmin/{id}/approval. Read-only here, ignored on create and update.'
         id:
           type: integer
           format: int64
@@ -3099,6 +3149,9 @@ components:
           type: boolean
           example: "false"
           description: "AI media scan when a user is in supervision mode."
+        featureMultipleSupervisorsEnabled:
+          type: boolean
+          description: Multiple supervisors require explicit tenant and agency consent.
         featureTeamDiscussionAfterAcceptEnabled:
           type: boolean
           example: "false"
@@ -3700,6 +3753,7 @@ components:
         - featureMediaAiScanOneOnOneChatsEnabled
         - featureMediaAiScanGroupChatsEnabled
         - featureMediaAiScanSupervisionChatsEnabled
+        - featureMultipleSupervisorsEnabled
         - featureTeamDiscussionAfterAcceptEnabled
         - featureTeamDiscussionEnabled
         - featureVideoCallsTeamDiscussionsEnabled
@@ -4066,6 +4120,9 @@ components:
         mediaAiScanSupervisionChats:
           type: boolean
           example: "true"
+        multipleSupervisors:
+          type: boolean
+          description: Permission to configure multiple supervisors.
         teamDiscussionAfterAccept:
           type: boolean
           example: "true"
@@ -4306,6 +4363,10 @@ components:
         active:
           type: boolean
           description: Operational status of this Träger. Existing and new tenants start active; omission on update preserves the stored status. Only the matching Träger-admin may change status after creation. Independent of legal agreement state.
+        approved:
+          type: boolean
+          readOnly: true
+          description: 'Platform approval of this Träger (T-W12). A Träger created through public onboarding starts unapproved; its Beratungsstellen are not offered to askers until the platform administrator approves it via PUT /tenantadmin/{id}/approval. Read-only here, ignored on create and update.'
         id:
           type: integer
           format: int64
