@@ -1040,6 +1040,72 @@ class TenantFacadeAuthorisationServiceTest {
   }
 
   @Test
+  void restrictedAdministratorCannotChangeTheAvatarSets() {
+    givenSingleTenantAdmin();
+    givenResolvedAppearancePolicy(false);
+
+    // ORISO-Admin#1527: the avatar sets are appearance, gated like the colours
+    assertRefusedAsAppearance(
+        wholeObject()
+            .theming(
+                new Theming()
+                    .loginEffect(Theming.LoginEffectEnum.NONE)
+                    .avatarSetAskers(Theming.AvatarSetAskersEnum.GEOMETRY)),
+        storedTenant());
+    assertRefusedAsAppearance(
+        wholeObject()
+            .theming(
+                new Theming()
+                    .loginEffect(Theming.LoginEffectEnum.NONE)
+                    .avatarSetCounsellors(Theming.AvatarSetCounsellorsEnum.INITIALS)),
+        storedTenant());
+  }
+
+  @Test
+  void restrictedAdministratorKeepsStoredAvatarSetsWhenAnOlderAdminLeavesThemOut() {
+    givenSingleTenantAdmin();
+    givenResolvedAppearancePolicy(false);
+    when(consultingTypeService.getConsultingTypesByTenantId((int) ID))
+        .thenReturn(new FullConsultingTypeResponseDTO().languageFormal(false));
+    var stored = storedTenant();
+    stored.setThemingAvatarSetAskers("persons");
+    stored.setThemingAvatarSetCounsellors("initials");
+    var echoed =
+        wholeObject()
+            .theming(new Theming().loginEffect(Theming.LoginEffectEnum.NONE))
+            .settings(
+                new Settings()
+                    .activeLanguages(List.of("de"))
+                    .extendedSettings(new ConsultingTypePatchDTO().languageFormal(false)));
+
+    assertAccepted(echoed, stored);
+    assertThat(echoed.getTheming().getAvatarSetAskers())
+        .isEqualTo(Theming.AvatarSetAskersEnum.PERSONS);
+    assertThat(echoed.getTheming().getAvatarSetCounsellors())
+        .isEqualTo(Theming.AvatarSetCounsellorsEnum.INITIALS);
+  }
+
+  @Test
+  void restrictedAdministratorCanSaveWhenAStoredAvatarSetIsUnknown() {
+    // review: an unknown stored name reads as unset, so leaving it out is no change
+    givenSingleTenantAdmin();
+    givenResolvedAppearancePolicy(false);
+    when(consultingTypeService.getConsultingTypesByTenantId((int) ID))
+        .thenReturn(new FullConsultingTypeResponseDTO().languageFormal(false));
+    var stored = storedTenant();
+    stored.setThemingAvatarSetAskers("dinosaurs");
+    var echoed =
+        wholeObject()
+            .theming(new Theming().loginEffect(Theming.LoginEffectEnum.NONE))
+            .settings(
+                new Settings()
+                    .activeLanguages(List.of("de"))
+                    .extendedSettings(new ConsultingTypePatchDTO().languageFormal(false)));
+
+    assertAccepted(echoed, stored);
+  }
+
+  @Test
   void restrictedAdministratorCanReorderTheSameLanguages() {
     givenSingleTenantAdmin();
     givenResolvedAppearancePolicy(false);

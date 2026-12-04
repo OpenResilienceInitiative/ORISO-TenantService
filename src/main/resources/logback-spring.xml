@@ -6,6 +6,14 @@
   <springProfile name="!testing">
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
       <encoder class="net.logstash.logback.encoder.LoggingEventCompositeJsonEncoder">
+        <!-- Database errors quote stored or submitted values (ids, keys, tokens): log the error
+             code and the key, not the value. Covers messages and stack traces of every logger. -->
+        <jsonGeneratorDecorator class="net.logstash.logback.mask.MaskingJsonGeneratorDecorator">
+          <valueMask>
+            <value>(?s)(Duplicate entry '|ncorrect [\w ]{0,30}value: ').*?(?=' for key|' for column|'(?:\n|\\n|\r|\]|\)|$)|$)</value>
+            <mask>$1***</mask>
+          </valueMask>
+        </jsonGeneratorDecorator>
         <providers>
           <mdc/>
           <pattern>

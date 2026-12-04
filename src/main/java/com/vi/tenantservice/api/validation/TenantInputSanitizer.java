@@ -89,6 +89,9 @@ public class TenantInputSanitizer {
       // loginEffect is a generated enum, not free text — there is nothing to strip,
       // and the enum itself is the whitelist.
       output.getTheming().setLoginEffect(theming.getLoginEffect());
+      // The avatar sets are generated enums as well; the enum is the whitelist.
+      output.getTheming().setAvatarSetAskers(theming.getAvatarSetAskers());
+      output.getTheming().setAvatarSetCounsellors(theming.getAvatarSetCounsellors());
     }
   }
 

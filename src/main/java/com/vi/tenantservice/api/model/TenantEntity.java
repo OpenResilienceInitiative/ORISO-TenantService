@@ -118,6 +118,21 @@ public class TenantEntity implements TenantData {
   @Column(name = "theming_login_effect", length = 32)
   private String themingLoginEffect;
 
+  /**
+   * Which avatar set advice seekers and guests get (ORISO-Admin#1527): animals, geometry or
+   * persons. {@code null} means this tenant never chose one and follows the platform tenant; the
+   * platform itself unset reads as animals, which is what every tenant shows today.
+   */
+  @Column(name = "theming_avatar_set_askers", length = 32)
+  private String themingAvatarSetAskers;
+
+  /**
+   * Which avatar set counsellors pick their motif from: animals, geometry, persons or initials.
+   * {@code null} follows the platform tenant, as for {@link #themingAvatarSetAskers}.
+   */
+  @Column(name = "theming_avatar_set_counsellors", length = 32)
+  private String themingAvatarSetCounsellors;
+
   @Column(name = "content_impressum")
   private String contentImpressum;
 

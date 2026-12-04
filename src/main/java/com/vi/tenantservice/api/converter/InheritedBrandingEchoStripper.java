@@ -68,6 +68,49 @@ public class InheritedBrandingEchoStripper {
         platform.getThemingSignal(),
         Theming::getSignal,
         Theming::setSignal);
+    stripEcho(
+        submitted,
+        // an unknown stored name reads as unset, so it counts as missing here too
+        AvatarSetFields.knownAskers(existing),
+        platform.getThemingAvatarSetAskers(),
+        t -> t.getAvatarSetAskers() == null ? null : t.getAvatarSetAskers().getValue(),
+        (t, v) -> t.setAvatarSetAskers(null));
+    stripEcho(
+        submitted,
+        AvatarSetFields.knownCounsellors(existing),
+        platform.getThemingAvatarSetCounsellors(),
+        t -> t.getAvatarSetCounsellors() == null ? null : t.getAvatarSetCounsellors().getValue(),
+        (t, v) -> t.setAvatarSetCounsellors(null));
+  }
+
+  /**
+   * The brand colours a Träger inherits are not always stored on tenant 0: on a single-domain
+   * installation they come from the main tenant (#328). Compares the submitted colours with the
+   * effective platform branding, so an echoed inherited colour is not saved as the Träger's own.
+   */
+  public void stripInheritedColours(
+      Theming submitted, TenantEntity existing, Theming effectivePlatform) {
+    if (submitted == null || existing == null || effectivePlatform == null) {
+      return;
+    }
+    stripEcho(
+        submitted,
+        existing.getThemingPrimaryColor(),
+        effectivePlatform.getPrimaryColor(),
+        Theming::getPrimaryColor,
+        Theming::setPrimaryColor);
+    stripEcho(
+        submitted,
+        existing.getThemingAccent(),
+        effectivePlatform.getAccent(),
+        Theming::getAccent,
+        Theming::setAccent);
+    stripEcho(
+        submitted,
+        existing.getThemingSignal(),
+        effectivePlatform.getSignal(),
+        Theming::getSignal,
+        Theming::setSignal);
   }
 
   private static void stripEcho(

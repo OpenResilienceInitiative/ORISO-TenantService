@@ -122,15 +122,19 @@ public class TenantFacadeChangeDetectionService {
         existingSettingsToCompare.getFeatureSelfHelpGroupsEnabled())) {
       resultList.add(TenantSetting.FEATURE_SELF_HELP_GROUPS_ENABLED);
     }
-    if (isChanged(
-        inputSettings.getFeatureTeamDiscussionEnabled(),
-        existingSettingsToCompare.getFeatureTeamDiscussionEnabled())) {
+    // ORISO-Admin#1561: an omitted team chat switch reads on, like TenantSettings#applyDefaults().
+    if (nullAsTrue(inputSettings.getFeatureTeamDiscussionEnabled())
+        != nullAsTrue(existingSettingsToCompare.getFeatureTeamDiscussionEnabled())) {
       resultList.add(TenantSetting.FEATURE_TEAM_DISCUSSION_ENABLED);
     }
     if (isChanged(
         inputSettings.getFeatureToolsEnabled(),
         existingSettingsToCompare.getFeatureToolsEnabled())) {
       resultList.add(TenantSetting.FEATURE_TOOLS_ENABLED);
+    }
+    if (nullAsTrue(inputSettings.getFeatureAgencyLinkLabelEnabled())
+        != nullAsTrue(existingSettingsToCompare.getFeatureAgencyLinkLabelEnabled())) {
+      resultList.add(TenantSetting.FEATURE_AGENCY_LINK_LABEL_ENABLED);
     }
     if (nullAsTrue(inputSettings.getFeatureAnonymousChatEnabled())
         != nullAsTrue(existingSettingsToCompare.getFeatureAnonymousChatEnabled())) {

@@ -3,6 +3,7 @@ package com.vi.tenantservice.api.facade;
 import static com.vi.tenantservice.api.util.JsonConverter.convertFromJson;
 import static com.vi.tenantservice.api.util.JsonConverter.convertMapFromJson;
 
+import com.vi.tenantservice.api.converter.AvatarSetFields;
 import com.vi.tenantservice.api.model.MultilingualTenantDTO;
 import com.vi.tenantservice.api.model.TenantEntity;
 import com.vi.tenantservice.api.model.TenantSettings;
@@ -147,6 +148,18 @@ final class AppearanceLockedFields {
         "theming.loginEffect",
         theming.getLoginEffect().getValue(),
         effectiveLoginEffect(existing.getThemingLoginEffect()).getValue());
+    differs(
+        changed,
+        "theming.avatarSetAskers",
+        theming.getAvatarSetAskers() == null ? null : theming.getAvatarSetAskers().getValue(),
+        AvatarSetFields.knownAskers(existing));
+    differs(
+        changed,
+        "theming.avatarSetCounsellors",
+        theming.getAvatarSetCounsellors() == null
+            ? null
+            : theming.getAvatarSetCounsellors().getValue(),
+        AvatarSetFields.knownCounsellors(existing));
     return changed;
   }
 
@@ -157,6 +170,8 @@ final class AppearanceLockedFields {
     if (theming.getAssistantIcon() == null) {
       theming.setAssistantIcon(existing.getThemingAssistantIcon());
     }
+    // ORISO-Admin#1527: left-out avatar sets keep their stored value on every update path.
+    AvatarSetFields.keepOmitted(theming, existing);
     if (theming.getLoginEffect() == null) {
       theming.setLoginEffect(effectiveLoginEffect(existing.getThemingLoginEffect()));
     }

@@ -8,11 +8,13 @@ import static org.springframework.util.ObjectUtils.nullSafeEquals;
 
 import com.google.common.collect.Lists;
 import com.vi.tenantservice.api.authorisation.Authority.AuthorityValue;
+import com.vi.tenantservice.api.converter.AvatarSetFields;
 import com.vi.tenantservice.api.converter.ConsultingTypePatchDTOConverter;
 import com.vi.tenantservice.api.converter.EffectivePermissionSettingsApplier;
 import com.vi.tenantservice.api.converter.EffectiveThemingApplier;
 import com.vi.tenantservice.api.converter.InheritedBrandingEchoStripper;
 import com.vi.tenantservice.api.converter.TenantConverter;
+import com.vi.tenantservice.api.exception.ConsultingSettingsOutcomeUnknownException;
 import com.vi.tenantservice.api.exception.ConsultingTypeCreationException;
 import com.vi.tenantservice.api.exception.TenantBadRequestException;
 import com.vi.tenantservice.api.exception.TenantIdAllocationConflictException;
@@ -693,6 +695,26 @@ public class TenantServiceFacade {
 
     if (sanitizedTenantDTO.getSettings() != null
         && sanitizedTenantDTO.getSettings().getExtendedSettings() != null) {
+      if (consultingTypesByTenantId == null) {
+        // A-W3: Träger created without a default consulting type have nowhere to store these
+        // settings. Create it on the first save that carries a value, instead of failing.
+        if (!hasAnyExtendedSetting(sanitizedTenantDTO.getSettings().getExtendedSettings())) {
+          return Optional.empty();
+        }
+        log.info(
+            "Creating the missing consulting type of tenant {} to store its settings", tenantId);
+        consultingTypesByTenantId = createMissingConsultingType(tenantId);
+        if (consultingTypesByTenantId == null) {
+          consultingTypesByTenantId =
+              consultingTypeService.getConsultingTypesByTenantId(tenantId.intValue());
+        }
+        if (consultingTypesByTenantId == null) {
+          // The upstream did not confirm a consulting type we could store the settings in.
+          throw new ConsultingSettingsOutcomeUnknownException(
+              new IllegalStateException(
+                  "Consulting type of tenant " + tenantId + " not found after creating it"));
+        }
+      }
       if (extendedTenantSettingsChanged(
           consultingTypesByTenantId, sanitizedTenantDTO.getSettings().getExtendedSettings())) {
         return Optional.ofNullable(
@@ -708,6 +730,34 @@ public class TenantServiceFacade {
     return Optional.empty();
   }
 
+  /**
+   * Like a PATCH, a create whose answer is lost or failed upstream may still have happened, so the
+   * outcome is unknown (502). A refusal (4xx) stays what it is.
+   */
+  private FullConsultingTypeResponseDTO createMissingConsultingType(Long tenantId) {
+    try {
+      return consultingTypeService.createDefaultConsultingTypes(tenantId);
+    } catch (ResponseStatusException e) {
+      if (e.getStatusCode().is5xxServerError()) {
+        throw new ConsultingSettingsOutcomeUnknownException(e);
+      }
+      throw e;
+    } catch (RestClientException e) {
+      throw new ConsultingSettingsOutcomeUnknownException(e);
+    }
+  }
+
+  private static boolean hasAnyExtendedSetting(ConsultingTypePatchDTO extendedSettings) {
+    var welcomeMessage = extendedSettings.getWelcomeMessage();
+    return extendedSettings.getLanguageFormal() != null
+        || extendedSettings.getIsVideoCallAllowed() != null
+        || extendedSettings.getSendFurtherStepsMessage() != null
+        || extendedSettings.getNotifications() != null
+        || (welcomeMessage != null
+            && (welcomeMessage.getSendWelcomeMessage() != null
+                || welcomeMessage.getWelcomeMessageText() != null));
+  }
+
   private boolean extendedTenantSettingsChanged(
       FullConsultingTypeResponseDTO consultingTypesByTenantId,
       ConsultingTypePatchDTO newExtendedTenantSettings) {
@@ -721,14 +771,24 @@ public class TenantServiceFacade {
     subdomainValidator.validateOnUpdate(
         sanitizedTenantDTO.getSubdomain(), existingTenantEntity.getSubdomain());
     // Before the permission check: branding the form merely echoed from the platform is no change.
-    if (existingTenantEntity.getId() != TECHNICAL_TENANT_ID) {
+    // Only a submitted theme can echo platform branding; metadata-only updates never read tenant 0.
+    if (existingTenantEntity.getId() != TECHNICAL_TENANT_ID
+        && sanitizedTenantDTO.getTheming() != null) {
       tenantService
           .findTenantById((long) TECHNICAL_TENANT_ID)
           .ifPresent(
               platform ->
                   inheritedBrandingEchoStripper.strip(
                       sanitizedTenantDTO.getTheming(), existingTenantEntity, platform));
+      inheritedBrandingEchoStripper.stripInheritedColours(
+          sanitizedTenantDTO.getTheming(),
+          existingTenantEntity,
+          getPlatformTheming(translationService.getCurrentLanguageContext()));
     }
+    // ORISO-Admin#1527: on every update path, an avatar set the client left out keeps its stored
+    // value (an older Admin never sends them). After the echo stripping, so an inherited echo
+    // still reads as unset; before the permission check, so a kept value is no change.
+    AvatarSetFields.keepOmitted(sanitizedTenantDTO.getTheming(), existingTenantEntity);
     tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
         sanitizedTenantDTO, existingTenantEntity);
     settingsTelemetry.recordSave();
@@ -891,10 +951,11 @@ public class TenantServiceFacade {
   }
 
   /**
-   * TS#331 / UserService#1662: the "Direkteinladung erlauben" and guest-account-mode flags are
-   * stored opt-outs. A request that omits them (any client that predates the fields) must not blank
-   * a stored {@code false}, which {@link TenantSettings#applyDefaults()} would then read back as
-   * {@code true}. A non-null request value still overrides the stored one.
+   * TS#331 / UserService#1662 / Frontend#1870: the "Direkteinladung erlauben", guest-account-mode
+   * and agency-link-label flags are stored opt-outs. A request that omits them (any client that
+   * predates the fields) must not blank a stored {@code false}, which {@link
+   * TenantSettings#applyDefaults()} would then read back as {@code true}. A non-null request value
+   * still overrides the stored one.
    */
   private void preserveStoredOptOutFlags(
       String existingSettingsJson, TenantEntity updatedEntity, MultilingualTenantDTO tenantDTO) {
@@ -923,6 +984,10 @@ public class TenantServiceFacade {
 
   private static final List<StoredOptOutFlag> STORED_OPT_OUT_FLAGS =
       List.of(
+          new StoredOptOutFlag(
+              Settings::getFeatureAgencyLinkLabelEnabled,
+              TenantSettings::getFeatureAgencyLinkLabelEnabled,
+              TenantSettings::setFeatureAgencyLinkLabelEnabled),
           new StoredOptOutFlag(
               Settings::getFeatureDirectInviteChatEnabled,
               TenantSettings::getFeatureDirectInviteChatEnabled,
@@ -1397,10 +1462,12 @@ public class TenantServiceFacade {
   }
 
   /**
-   * The branding every Träger without its own image inherits (#300). The technical tenant 0 is the
-   * source where it carries a value. On a single-domain installation the platform admin edits the
-   * platform branding on the <em>main tenant</em> instead, which is what Admin → Appearance shows
-   * as inherited; tenant 0 then has no row or no image. Its image gaps are filled from there.
+   * The branding every Träger without its own image or colour inherits (#300, #328). The technical
+   * tenant 0 is the source where it carries a value. On a single-domain installation the platform
+   * admin edits the platform branding on the <em>main tenant</em> instead, which is what Admin →
+   * Appearance shows as inherited; tenant 0 then has no row, no image or no colour. Its image and
+   * colour gaps are filled from there. A fresh installation without any colour stays without one,
+   * so mail keeps its neutral black default (#328, decision 1).
    */
   private Theming getPlatformTheming(String lang) {
     Theming technical =
@@ -1408,30 +1475,33 @@ public class TenantServiceFacade {
             .findRestrictedTenantDataById((long) TECHNICAL_TENANT_ID)
             .map(tenant -> tenantConverter.toRestrictedTenantDTO(tenant, lang).getTheming())
             .orElse(null);
-    if (technical != null && hasAllImages(technical)) {
+    if (technical != null && hasAllImagesAndColours(technical)) {
       return technical;
     }
-    Theming mainTenantImages = getMainTenantImages(lang);
-    if (mainTenantImages == null) {
+    Theming mainTenantBranding = getMainTenantBranding(lang);
+    if (mainTenantBranding == null) {
       return technical;
     }
     Theming platform = technical == null ? new Theming() : technical;
-    effectiveThemingApplier.applyTo(platform, mainTenantImages);
+    effectiveThemingApplier.applyTo(platform, mainTenantBranding);
     return platform;
   }
 
-  private static boolean hasAllImages(Theming theming) {
+  private static boolean hasAllImagesAndColours(Theming theming) {
     return !isBlank(theming.getLogo())
         && !isBlank(theming.getAssociationLogo())
-        && !isBlank(theming.getFavicon());
+        && !isBlank(theming.getFavicon())
+        && !isBlank(theming.getPrimaryColor())
+        && !isBlank(theming.getAccent())
+        && !isBlank(theming.getSignal());
   }
 
   /**
-   * Only the images of the main tenant, never its colours or login effect: this widens the
-   * inheritance for the assets Admin already shows as inherited, not for the rest of the theme.
-   * Best effort -- an unreachable settings service must not break a public tenant lookup.
+   * The images and brand colours of the main tenant (primary, accent, signal), never its secondary
+   * colour, login effect or assistant: these are what Admin → Appearance shows as platform
+   * branding. Best effort -- an unreachable settings service must not break a public tenant lookup.
    */
-  private Theming getMainTenantImages(String lang) {
+  private Theming getMainTenantBranding(String lang) {
     if (!multitenancyWithSingleDomain) {
       return null;
     }
@@ -1440,13 +1510,18 @@ public class TenantServiceFacade {
     if (ttlNanos > 0 && cached != null && System.nanoTime() - cached.loadedAtNanos() < ttlNanos) {
       return cached.images();
     }
-    Theming loaded = loadMainTenantImages(lang);
+    String mainTenantSubdomain = readMainTenantSubdomain();
+    if (mainTenantSubdomain == SETTINGS_UNAVAILABLE) {
+      // Not cached: an outage must not hide the main tenant's branding for a whole TTL, and a
+      // Träger save in that window would keep an echoed colour as its own.
+      return null;
+    }
+    Theming loaded = loadMainTenantBranding(mainTenantSubdomain, lang);
     mainTenantImages.set(new MainTenantImages(loaded, System.nanoTime()));
     return loaded;
   }
 
-  private Theming loadMainTenantImages(String lang) {
-    String mainTenantSubdomain = readMainTenantSubdomain();
+  private Theming loadMainTenantBranding(String mainTenantSubdomain, String lang) {
     if (isBlank(mainTenantSubdomain)) {
       return null;
     }
@@ -1459,11 +1534,18 @@ public class TenantServiceFacade {
                 new Theming()
                     .logo(theming.getLogo())
                     .associationLogo(theming.getAssociationLogo())
-                    .favicon(theming.getFavicon()))
+                    .favicon(theming.getFavicon())
+                    .primaryColor(theming.getPrimaryColor())
+                    .accent(theming.getAccent())
+                    .signal(theming.getSignal()))
         .orElse(null);
   }
 
   /** The only best-effort step: a missing or unreachable setting means "no main tenant". */
+  /** Marks an unreachable settings service, compared by identity; never a real subdomain. */
+  @SuppressWarnings("java:S2129")
+  private static final String SETTINGS_UNAVAILABLE = new String("<settings unavailable>");
+
   private String readMainTenantSubdomain() {
     try {
       var settings = applicationSettingsService.getApplicationSettings();
@@ -1474,7 +1556,7 @@ public class TenantServiceFacade {
       log.warn(
           "Main tenant setting unavailable, platform images are not inherited ({})",
           exception.getClass().getSimpleName());
-      return null;
+      return SETTINGS_UNAVAILABLE;
     }
   }
 
@@ -1489,10 +1571,14 @@ public class TenantServiceFacade {
         .map(tenant -> tenantConverter.toRestrictedTenantDTO(tenant, lang));
   }
 
-  /** Platform branding for mail and public image routes, see {@link #getPlatformTheming}. */
+  /**
+   * Platform branding for mail and public image routes, see {@link #getPlatformTheming}. It carries
+   * the technical tenant id 0, so consumers treat it as platform branding (platform name, platform
+   * footer links, tenant-less logo route) and never as a Träger.
+   */
   public Optional<RestrictedTenantDTO> getPlatformBrandingTenant() {
     return Optional.ofNullable(getPlatformTheming(translationService.getCurrentLanguageContext()))
-        .map(theming -> new RestrictedTenantDTO().theming(theming));
+        .map(theming -> new RestrictedTenantDTO().id((long) TECHNICAL_TENANT_ID).theming(theming));
   }
 
   public Optional<RestrictedTenantDTO> getPlatformTenant() {
@@ -1653,14 +1739,8 @@ public class TenantServiceFacade {
     // Owner lookups are mandatory for matching. Do not hide an outage as an empty result.
     var tenantIds = tenantService.searchableTenantIds(tenantRestriction);
     var emailsByTenant = new HashMap<Long, List<String>>();
-    if (mayBatchEmails) {
-      emailsByTenant.putAll(userAdminService.getTenantAdminLoginEmails(tenantIds));
-    } else {
-      for (var id : tenantIds) {
-        emailsByTenant.put(
-            id, getAdminEmails(userAdminService.getTenantAdmins(Math.toIntExact(id))));
-      }
-    }
+    emailsByTenant.putAll(
+        mayBatchEmails ? lookupAdminEmailsInBatches(tenantIds) : lookupEachAdminEmails(tenantIds));
     var emailMatches = new HashMap<String, Set<Long>>();
     for (var entry : emailsByTenant.entrySet()) {
       var id = entry.getKey();
@@ -1708,6 +1788,37 @@ public class TenantServiceFacade {
 
   private void excludeTechnicalTenantFrom(List<? extends TenantData> tenants) {
     emptyIfNull(tenants).removeIf(tenant -> tenant.getId() == TECHNICAL_TENANT_ID);
+  }
+
+  /**
+   * The batch endpoint is newer than this lookup: a UserService rolled out after TenantService
+   * answers 404, a struggling one 5xx. Both fall back to the per-tenant lookup used before the
+   * batch existed, so matching stays complete. That fallback still fails loudly if UserService is
+   * really down, and a batch answer that breaks the contract (wrong IDs, missing lists) still fails
+   * as 502 - neither may turn into a silently incomplete result.
+   */
+  private Map<Long, List<String>> lookupAdminEmailsInBatches(List<Long> tenantIds) {
+    try {
+      return userAdminService.getTenantAdminLoginEmails(tenantIds);
+    } catch (UserAdminService.InvalidLoginEmailResponseException brokenContract) {
+      throw brokenContract;
+    } catch (RestClientException | ResponseStatusException batchUnavailable) {
+      log.warn(
+          "Tenant-admin login-email batch lookup failed ({}); looking up {} tenants one by one."
+              + " Roll out a UserService with /useradmin/tenantadmins/login-emails for the"
+              + " batched lookup.",
+          batchUnavailable.getClass().getSimpleName(),
+          tenantIds.size());
+      return lookupEachAdminEmails(tenantIds);
+    }
+  }
+
+  private Map<Long, List<String>> lookupEachAdminEmails(List<Long> tenantIds) {
+    var emailsByTenant = new HashMap<Long, List<String>>();
+    for (var id : tenantIds) {
+      emailsByTenant.put(id, getAdminEmails(userAdminService.getTenantAdmins(Math.toIntExact(id))));
+    }
+    return emailsByTenant;
   }
 
   private Map<Long, List<String>> lookupAdminEmailsForDisplay(List<Long> tenantIds) {

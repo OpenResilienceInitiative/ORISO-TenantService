@@ -1,0 +1,55 @@
+{
+  "tenantId": null,
+  "description": "Beratung",
+  "groups": [],
+  "slug": "beratung",
+  "excludeNonMainConsultantsFromTeamSessions": false,
+  "isSubsequentRegistrationAllowed": false,
+  "isAnonymousConversationAllowed": false,
+  "showAskerProfile": true,
+  "isVideoCallAllowed": true,
+  "languageFormal": true,
+  "consultantBoundedToConsultingType": false,
+  "sendFurtherStepsMessage": true,
+  "registration": {
+    "minPostcodeSize": 5,
+    "autoSelectAgency": false,
+    "autoSelectPostcode": true,
+    "mandatoryFields": {
+      "age": false,
+      "state": false
+    },
+    "notes": {
+      "agencySelection": null,
+      "password": null
+    }
+  },
+  "groupChat": {
+    "isGroupChat": false
+  },
+  "whiteSpot": {
+    "whiteSpotAgencyAssigned": false
+  },
+  "welcomeMessage": {
+    "sendWelcomeMessage": false,
+    "welcomeMessageText": ""
+  },
+  "sessionDataInitializing": {
+    "addictiveDrugs": false,
+    "age": false,
+    "gender": false,
+    "relation": false,
+    "state": false
+  },
+  "roles": {
+    "consultant": {
+      "defaultRole": [
+        "consultant"
+      ]
+    }
+  },
+  "urls": {
+    "requiredAidMissingRedirectUrl": null,
+    "registrationPostcodeFallbackUrl": null
+  }
+}

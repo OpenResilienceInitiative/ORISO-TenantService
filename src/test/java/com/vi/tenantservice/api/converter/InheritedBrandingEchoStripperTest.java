@@ -77,4 +77,63 @@ class InheritedBrandingEchoStripperTest {
 
     assertThat(submitted.getPrimaryColor()).isEqualTo("#111111");
   }
+
+  @Test
+  void stripInheritedColours_shouldClearColoursEchoedFromTheMainTenant() {
+    var submitted = new Theming().primaryColor("#a5000a").accent("#fdeaea").signal("#b1005e");
+    var effectivePlatform =
+        new Theming().primaryColor("#a5000a").accent("#fdeaea").signal("#b1005e");
+
+    stripper.stripInheritedColours(submitted, new TenantEntity(), effectivePlatform);
+
+    assertThat(submitted.getPrimaryColor()).isNull();
+    assertThat(submitted.getAccent()).isNull();
+    assertThat(submitted.getSignal()).isNull();
+  }
+
+  @Test
+  void stripInheritedColours_shouldKeepADifferentOrAlreadyOwnColour() {
+    var submitted = new Theming().primaryColor("#00796b").accent("#fdeaea");
+    var existing = new TenantEntity();
+    existing.setThemingAccent("#fdeaea");
+    var effectivePlatform = new Theming().primaryColor("#a5000a").accent("#fdeaea");
+
+    stripper.stripInheritedColours(submitted, existing, effectivePlatform);
+
+    assertThat(submitted.getPrimaryColor()).isEqualTo("#00796b");
+    assertThat(submitted.getAccent()).isEqualTo("#fdeaea");
+  }
+
+  @Test
+  void strip_shouldNotMaterializeInheritedAvatarSetsButKeepAnOwnChoice() {
+    var submitted =
+        new Theming()
+            .avatarSetAskers(Theming.AvatarSetAskersEnum.GEOMETRY)
+            .avatarSetCounsellors(Theming.AvatarSetCounsellorsEnum.INITIALS);
+    var existing = new TenantEntity();
+    var platform = new TenantEntity();
+    platform.setThemingAvatarSetAskers("geometry");
+    platform.setThemingAvatarSetCounsellors("persons");
+
+    stripper.strip(submitted, existing, platform);
+
+    assertThat(submitted.getAvatarSetAskers()).isNull();
+    assertThat(submitted.getAvatarSetCounsellors())
+        .isEqualTo(Theming.AvatarSetCounsellorsEnum.INITIALS);
+  }
+
+  @Test
+  void strip_shouldTreatAnUnknownStoredAvatarSetAsMissing() {
+    // review: an unknown stored name reads as unset, so the form shows the inherited value;
+    // echoing it back must not turn it into the Träger's own choice
+    var submitted = new Theming().avatarSetAskers(Theming.AvatarSetAskersEnum.GEOMETRY);
+    var existing = new TenantEntity();
+    existing.setThemingAvatarSetAskers("dinosaurs");
+    var platform = new TenantEntity();
+    platform.setThemingAvatarSetAskers("geometry");
+
+    stripper.strip(submitted, existing, platform);
+
+    assertThat(submitted.getAvatarSetAskers()).isNull();
+  }
 }
