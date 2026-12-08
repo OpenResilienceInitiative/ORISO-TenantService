@@ -27,6 +27,8 @@ import com.vi.tenantservice.api.model.PublicDpaForwardRequestDTO;
 import com.vi.tenantservice.api.model.PublicDpiaMasterDataDTO;
 import com.vi.tenantservice.api.model.RestrictedTenantDTO;
 import com.vi.tenantservice.api.model.TenantAdminControls;
+import com.vi.tenantservice.api.model.TenantApprovalDTO;
+import com.vi.tenantservice.api.model.TenantApprovalUpdateDTO;
 import com.vi.tenantservice.api.model.TenantDTO;
 import com.vi.tenantservice.api.model.TenantIdAvailabilityDTO;
 import com.vi.tenantservice.api.model.TenantIdReservationDTO;
@@ -607,6 +609,13 @@ public class TenantController implements TenantApi, TenantadminApi {
             ? HttpStatus.NO_CONTENT
             : HttpStatus.NOT_FOUND;
     return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).build();
+  }
+
+  @Override
+  @PreAuthorize("@tenantFacadeAuthorisationService.isPlatformAdministrator()")
+  public ResponseEntity<TenantApprovalDTO> updateTenantPlatformApproval(
+      @Min(1) Long id, @Valid TenantApprovalUpdateDTO request) {
+    return ResponseEntity.ok(tenantServiceFacade.updatePlatformApproval(id, request.getApproved()));
   }
 
   @Override

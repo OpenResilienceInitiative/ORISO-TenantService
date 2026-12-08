@@ -148,6 +148,9 @@ public class NewTenantPresetService {
               "featureMediaAiScanSupervisionChatsEnabled",
               TenantSettings::setFeatureMediaAiScanSupervisionChatsEnabled),
           Map.entry(
+              "featureMultipleSupervisorsEnabled",
+              TenantSettings::setFeatureMultipleSupervisorsEnabled),
+          Map.entry(
               "featureTeamDiscussionAfterAcceptEnabled",
               TenantSettings::setFeatureTeamDiscussionAfterAcceptEnabled),
           Map.entry(

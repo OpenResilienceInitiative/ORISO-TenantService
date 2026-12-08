@@ -58,6 +58,10 @@ public final class LegacyPermissionPolicyMapper {
       }
       Boolean legacyAllowed = legacyValue(allowedValues, feature);
       Boolean legacyEnforced = legacyValue(enforcedValues, feature);
+      if (feature == PermissionFeature.MULTIPLE_SUPERVISORS
+          && Boolean.FALSE.equals(legacyAllowed)) {
+        legacyEnforced = false;
+      }
       policies.put(
           feature.apiKey(),
           fromLegacy(

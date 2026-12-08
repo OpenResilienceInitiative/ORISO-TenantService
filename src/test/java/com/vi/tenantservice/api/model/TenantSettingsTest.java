@@ -84,6 +84,7 @@ class TenantSettingsTest {
     assertThat(legacyAbsent.getFeatureMediaUploadEnabled()).isTrue();
     assertThat(legacyAbsent.getFeatureMediaUploadTeamDiscussionsEnabled()).isTrue();
     assertThat(legacyAbsent.getFeatureTeamDiscussionAfterAcceptEnabled()).isFalse();
+    assertThat(legacyAbsent.getFeatureMultipleSupervisorsEnabled()).isFalse();
   }
 
   @Test

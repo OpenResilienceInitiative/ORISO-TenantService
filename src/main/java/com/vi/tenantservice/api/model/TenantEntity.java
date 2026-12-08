@@ -44,6 +44,16 @@ public class TenantEntity implements TenantData {
   private Boolean active = true;
 
   /**
+   * Platform approval (T-W12): a Träger from public onboarding starts unapproved and its
+   * Beratungsstellen are not offered to askers until the platform administrator approves it.
+   * Independent of {@link #active}, which only the Träger's own admin controls.
+   */
+  @Builder.Default
+  @ColumnDefault("true")
+  @Column(name = "approved", nullable = false)
+  private Boolean approved = true;
+
+  /**
    * Set when the platform administrator deletes the Träger (ORISO-Admin#1525). The row stays until
    * the nightly jobs have removed everything that belongs to it; NULL means not in deletion.
    */

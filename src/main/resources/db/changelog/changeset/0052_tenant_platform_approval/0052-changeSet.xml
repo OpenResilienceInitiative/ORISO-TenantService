@@ -1,0 +1,16 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.4.xsd">
+  <!-- T-W12: a Träger from public onboarding waits for the platform operator. Existing rows stay approved. -->
+  <changeSet author="oriso" id="tenantPlatformApproval">
+    <addColumn tableName="tenant">
+      <column name="approved" type="BOOLEAN" defaultValueBoolean="true">
+        <constraints nullable="false"/>
+      </column>
+    </addColumn>
+    <rollback>
+      <dropColumn tableName="tenant" columnName="approved"/>
+    </rollback>
+  </changeSet>
+</databaseChangeLog>

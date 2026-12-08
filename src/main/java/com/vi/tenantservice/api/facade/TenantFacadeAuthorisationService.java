@@ -453,6 +453,16 @@ public class TenantFacadeAuthorisationService {
     }
   }
 
+  /**
+   * Approving a Träger from public onboarding (T-W12) is the platform operator's act alone: the
+   * Träger admin must not be able to put its own Beratungsstellen in front of askers.
+   */
+  public void assertCanApproveTenant() {
+    if (!isPlatformAdministrator()) {
+      throw new AccessDeniedException("Only the platform administrator may approve a Träger");
+    }
+  }
+
   public boolean mayManageTenantIdReservations() {
     return isPlatformAdministrator()
         && authorisationService.hasAuthority(Authority.AuthorityValue.CREATE_TENANT);

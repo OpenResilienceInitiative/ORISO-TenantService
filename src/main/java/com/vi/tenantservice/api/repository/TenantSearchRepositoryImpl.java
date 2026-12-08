@@ -61,6 +61,7 @@ public class TenantSearchRepositoryImpl implements TenantSearchRepository {
           "updateDate",
           "dataProtectionOfficer",
           "active",
+          "approved",
           // ORISO-Admin#1525: the list shows a Träger in deletion; order matches TenantDataView.
           "deleteDate");
 

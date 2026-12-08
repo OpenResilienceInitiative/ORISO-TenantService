@@ -70,6 +70,7 @@ public enum PermissionFeature {
   MEDIA_AI_SCAN_GROUP_CHATS("featureMediaAiScanGroupChatsEnabled", "mediaAiScanGroupChats"),
   MEDIA_AI_SCAN_SUPERVISION_CHATS(
       "featureMediaAiScanSupervisionChatsEnabled", "mediaAiScanSupervisionChats"),
+  MULTIPLE_SUPERVISORS("featureMultipleSupervisorsEnabled", "multipleSupervisors"),
   TEAM_DISCUSSION_AFTER_ACCEPT(
       "featureTeamDiscussionAfterAcceptEnabled", "teamDiscussionAfterAccept"),
   // ORISO-Frontend#2491: team chat on an open enquiry, governed like supervision.
@@ -134,7 +135,9 @@ public enum PermissionFeature {
 
   public boolean defaultValue() {
     // ORISO-Frontend#2491: the team chat is archived at accept unless a policy says otherwise.
-    return this != ASKER_EMAIL_LIVE_CHAT && this != TEAM_DISCUSSION_AFTER_ACCEPT;
+    return this != ASKER_EMAIL_LIVE_CHAT
+        && this != TEAM_DISCUSSION_AFTER_ACCEPT
+        && this != MULTIPLE_SUPERVISORS;
   }
 
   public String apiKey() {
