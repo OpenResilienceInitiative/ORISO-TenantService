@@ -33,6 +33,8 @@ import com.vi.tenantservice.api.model.MultilingualContent;
 import com.vi.tenantservice.api.model.MultilingualTenantDTO;
 import com.vi.tenantservice.api.model.OnboardingDpaAcceptanceDTO;
 import com.vi.tenantservice.api.model.RestrictedTenantDTO;
+import com.vi.tenantservice.api.model.SessionPolicyChange;
+import com.vi.tenantservice.api.model.SessionPolicySettings;
 import com.vi.tenantservice.api.model.Settings;
 import com.vi.tenantservice.api.model.TenantAdminControls;
 import com.vi.tenantservice.api.model.TenantApprovalDTO;
@@ -1177,6 +1179,22 @@ public class TenantServiceFacade {
     return tenantAdminControlsService.updateAccountInactivitySettings(settings);
   }
 
+  public SessionPolicySettings getSessionPolicySettings() {
+    assertSuperAdmin();
+    return tenantAdminControlsService.getSessionPolicySettings();
+  }
+
+  public SessionPolicySettings updateSessionPolicySettings(SessionPolicySettings settings) {
+    assertSuperAdmin();
+    return tenantAdminControlsService.updateSessionPolicySettings(
+        settings, authorisationService.getUsername(), authorisationService.getUserId());
+  }
+
+  public java.util.List<SessionPolicyChange> getSessionPolicyHistory() {
+    assertSuperAdmin();
+    return tenantAdminControlsService.getSessionPolicyHistory();
+  }
+
   public TenantAdminControls getTenantAdminControls() {
     assertSuperAdmin();
     return tenantAdminControlsService.getControls();
@@ -1466,6 +1484,9 @@ public class TenantServiceFacade {
                 new TenantAdminControls()
                     .chatRecoverySettings(controls.getChatRecoverySettings())
                     .accountInactivitySettings(controls.getAccountInactivitySettings())
+                    // The app reads the sign-out rules for every user type before sign-in
+                    // (ORISO-Frontend#2469); none of these values is secret.
+                    .sessionPolicySettings(controls.getSessionPolicySettings())
                     .permissionPolicies(null));
       }
       if (dto.getId() == null || dto.getId() != TECHNICAL_TENANT_ID) {

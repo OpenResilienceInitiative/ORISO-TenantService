@@ -154,7 +154,9 @@ class ChatRecoverySettingsControllerIT {
     assertThat(publicControls)
         .isEqualTo(
             mapper.readTree(
-                "{\"chatRecoverySettings\":{\"asker\":\"RECOVERY_KEY\",\"consultant\":\"LOGIN_PASSWORD\",\"revision\":1},\"accountInactivitySettings\":{\"askerMonths\":24,\"consultantMonths\":24,\"otherMonths\":24,\"revision\":0}}"));
+                "{\"chatRecoverySettings\":{\"asker\":\"RECOVERY_KEY\",\"consultant\":\"LOGIN_PASSWORD\",\"revision\":1},\"accountInactivitySettings\":{\"askerMonths\":24,\"consultantMonths\":24,\"otherMonths\":24,\"revision\":0},"
+                    // ORISO-TenantService#400: sign-out rules, read by the app before sign-in
+                    + "\"sessionPolicySettings\":{\"asker\":{\"inactivityMinutes\":30,\"staySignedInEnabled\":false,\"staySignedInMaxDays\":30},\"consultant\":{\"inactivityMinutes\":30,\"staySignedInEnabled\":false,\"staySignedInMaxDays\":30},\"revision\":0}}"));
   }
 
   @Test

@@ -31,7 +31,10 @@ class ChatRecoverySettingsServiceTest {
           mock(com.vi.tenantservice.api.service.legal.PlatformLegalTextTokens.class));
   private final TenantAdminControlsService service =
       new TenantAdminControlsService(
-          repository, converter, mock(TranslationApiKeyEncryptionService.class));
+          repository,
+          mock(com.vi.tenantservice.api.repository.SessionPolicyChangeRepository.class),
+          converter,
+          mock(TranslationApiKeyEncryptionService.class));
   private TenantAdminControlsEntity stored;
 
   @BeforeEach

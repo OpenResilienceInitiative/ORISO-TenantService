@@ -249,6 +249,67 @@ paths:
         409:
           description: CONFLICT - reload current settings before saving
 
+  /tenantadmin/controls/session-policy:
+    get:
+      tags: [tenant-controller]
+      summary: 'Gets inactivity sign-out and "stay signed in" per user type [Authorization: Super admin]'
+      operationId: getSessionPolicySettings
+      responses:
+        200:
+          description: Current values per user type with revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionPolicySettings'
+        401:
+          description: UNAUTHORIZED
+        403:
+          description: FORBIDDEN - platform administrator required
+    put:
+      tags: [tenant-controller]
+      summary: 'Updates inactivity sign-out and "stay signed in" per user type and writes the audit log [Authorization: Super admin]'
+      operationId: updateSessionPolicySettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionPolicySettings'
+      responses:
+        200:
+          description: Confirmed values with current revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionPolicySettings'
+        400:
+          description: BAD REQUEST - missing value, value out of range, or invalid revision
+        401:
+          description: UNAUTHORIZED
+        403:
+          description: FORBIDDEN - platform administrator required
+        409:
+          description: CONFLICT - reload current settings before saving
+
+  /tenantadmin/controls/session-policy/history:
+    get:
+      tags: [tenant-controller]
+      summary: 'Gets the audit log of the session policy, newest first [Authorization: Super admin]'
+      operationId: getSessionPolicyHistory
+      responses:
+        200:
+          description: One line per changed value of one setting of one user type
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SessionPolicyChange'
+        401:
+          description: UNAUTHORIZED
+        403:
+          description: FORBIDDEN - platform administrator required
+
   /tenantadmin/{id}/legal-drafts/{kind}:
     parameters:
       - name: id
@@ -3404,9 +3465,71 @@ components:
           format: int64
           minimum: 0
 
+    SessionPolicy:
+      type: object
+      description: >-
+        Inactivity sign-out and "stay signed in" for one user type (ORISO-Frontend#1071 D4).
+        Ranges are enforced by the service, not by this schema.
+      required: [inactivityMinutes, staySignedInEnabled, staySignedInMaxDays]
+      properties:
+        inactivityMinutes:
+          type: integer
+          format: int32
+          description: Minutes without real input before the app signs out. 30 to 600, steps of 30.
+        staySignedInEnabled:
+          type: boolean
+          description: Whether the sign-in page offers "stay signed in" to this user type.
+        staySignedInMaxDays:
+          type: integer
+          format: int32
+          description: Longest "stay signed in" in days. 1 to 180 for advice seekers, 1 to 30 for counsellors.
+
+    SessionPolicySettings:
+      type: object
+      description: Set by the platform admin only. Readable by the app through the public tenant settings.
+      required: [asker, consultant, revision]
+      properties:
+        asker:
+          $ref: '#/components/schemas/SessionPolicy'
+        consultant:
+          $ref: '#/components/schemas/SessionPolicy'
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+
+    SessionPolicyChange:
+      type: object
+      description: One audit log line. A value applies from effectiveFrom until the next line of the same userType and setting.
+      required: [userType, setting, newValue, effectiveFrom]
+      properties:
+        userType:
+          type: string
+          enum: [asker, consultant]
+        setting:
+          type: string
+          enum: [inactivityMinutes, staySignedInEnabled, staySignedInMaxDays]
+        oldValue:
+          type: string
+          nullable: true
+          description: Null for the first recorded value.
+        newValue:
+          type: string
+        changedByName:
+          type: string
+          nullable: true
+          description: Username of the platform admin. Null when the system recorded the value.
+        effectiveFrom:
+          type: string
+          description: >-
+            UTC instant from which newValue applies, ISO-8601 with a trailing Z
+            (for example 2026-12-10T12:00:00Z), so a browser never reads it as local time.
+
     TenantAdminControls:
       type: object
       properties:
+        sessionPolicySettings:
+          $ref: '#/components/schemas/SessionPolicySettings'
         accountInactivitySettings:
           $ref: '#/components/schemas/AccountInactivitySettings'
         chatRecoverySettings:

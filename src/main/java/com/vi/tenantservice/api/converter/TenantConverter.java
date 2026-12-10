@@ -713,6 +713,7 @@ public class TenantConverter {
         .caseSharing(tenantAdminControls.getCaseSharing())
         .chatRecoverySettings(tenantAdminControls.getChatRecoverySettings())
         .accountInactivitySettings(tenantAdminControls.getAccountInactivitySettings())
+        .sessionPolicySettings(tenantAdminControls.getSessionPolicySettings())
         .build();
   }
 
@@ -824,7 +825,8 @@ public class TenantConverter {
         .calendar(tenantAdminControlsSettings.getCalendar())
         .caseSharing(tenantAdminControlsSettings.getCaseSharing())
         .chatRecoverySettings(tenantAdminControlsSettings.getChatRecoverySettings())
-        .accountInactivitySettings(tenantAdminControlsSettings.getAccountInactivitySettings());
+        .accountInactivitySettings(tenantAdminControlsSettings.getAccountInactivitySettings())
+        .sessionPolicySettings(tenantAdminControlsSettings.getSessionPolicySettings());
   }
 
   private Map<String, PolicyValue<Boolean>> toPermissionPolicySettings(
