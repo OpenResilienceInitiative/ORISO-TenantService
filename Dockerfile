@@ -7,9 +7,12 @@ ENV JAVA_UPPER_VERSION=eclipse-temurin:21-jre@sha256:0b99b3376fbb50dbf9c0af8535f
 # which is unused here and carries fixable Go CVEs; drop it from the image.
 RUN rm -f /usr/bin/pebble
 # Same pinned base as AgencyService: it already ships the Ubuntu OpenSSL, curl
-# and libbrotli1 fixes. apt/libapt-pkg7.0 still need the fix for CVE-2026-109518.
+# and libbrotli1 fixes. apt/libapt-pkg7.0 still need the fix for CVE-2026-109518,
+# and the glibc packages the fix for CVE-2026-136270 (2.43-2ubuntu2.8, same gate
+# failure as ORISO-UserService#1894).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade apt libapt-pkg7.0 \
+       libc6 libc-bin libc-gconv-modules-extra locales \
     && rm -rf /var/lib/apt/lists/*
 COPY ./target/TenantService.jar app.jar
 ENTRYPOINT ["java","-Djava.security.egd=file:/dev/./urandom","-XX:MaxRAMPercentage=75","-jar","/app.jar"]
