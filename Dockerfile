@@ -13,6 +13,7 @@ RUN rm -f /usr/bin/pebble
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade apt libapt-pkg7.0 \
        libc6 libc-bin libc-gconv-modules-extra locales \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.43-2ubuntu2.8 \
     && rm -rf /var/lib/apt/lists/*
 COPY ./target/TenantService.jar app.jar
 ENTRYPOINT ["java","-Djava.security.egd=file:/dev/./urandom","-XX:MaxRAMPercentage=75","-jar","/app.jar"]
