@@ -77,6 +77,9 @@ public class TenantAdminControlsService {
   private static final ObjectReader STORED_TREE_READER =
       new ObjectMapper().reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
 
+  /** The Admin change log shows at most this many lines, newest first. */
+  static final int SESSION_POLICY_HISTORY_LIMIT = 500;
+
   private final @NonNull TenantAdminControlsRepository tenantAdminControlsRepository;
   private final @NonNull SessionPolicyChangeRepository sessionPolicyChangeRepository;
   private final @NonNull TenantConverter tenantConverter;
@@ -204,7 +207,8 @@ public class TenantAdminControlsService {
     saveControlsSettings(settings, existing.orElseGet(TenantAdminControlsEntity::new));
     changes.forEach(
         change -> {
-          change.setChangedByName(changedByName);
+          // Never let an admin's change read as a system line (null name) in the log.
+          change.setChangedByName(changedByName != null ? changedByName : changedById);
           change.setChangedById(changedById);
           change.setEffectiveFrom(now);
         });
@@ -212,10 +216,15 @@ public class TenantAdminControlsService {
     return updated;
   }
 
-  /** The audit log, newest first. */
+  /**
+   * The audit log, newest first; the lines of one save in form order. Capped at the newest {@value
+   * #SESSION_POLICY_HISTORY_LIMIT} lines. A line this build cannot read (a user type or setting
+   * from a newer build) is skipped with a warning instead of failing the whole log.
+   */
   public List<SessionPolicyChange> getSessionPolicyHistory() {
-    return sessionPolicyChangeRepository.findAllByOrderByEffectiveFromDescIdDesc().stream()
+    return sessionPolicyChangeRepository.findTop500ByOrderByEffectiveFromDescIdAsc().stream()
         .map(TenantAdminControlsService::toSessionPolicyChange)
+        .flatMap(Optional::stream)
         .toList();
   }
 
@@ -248,14 +257,27 @@ public class TenantAdminControlsService {
         policy.getStaySignedInMaxDays());
   }
 
-  private static SessionPolicyChange toSessionPolicyChange(SessionPolicyChangeEntity entity) {
-    return new SessionPolicyChange(
-            SessionPolicyChange.UserTypeEnum.fromValue(entity.getUserType()),
-            SessionPolicyChange.SettingEnum.fromValue(entity.getSetting()),
-            entity.getNewValue(),
-            entity.getEffectiveFrom().toInstant(ZoneOffset.UTC).toString())
-        .oldValue(entity.getOldValue())
-        .changedByName(entity.getChangedByName());
+  private static Optional<SessionPolicyChange> toSessionPolicyChange(
+      SessionPolicyChangeEntity entity) {
+    SessionPolicyChange.UserTypeEnum userType;
+    SessionPolicyChange.SettingEnum setting;
+    try {
+      userType = SessionPolicyChange.UserTypeEnum.fromValue(entity.getUserType());
+      setting = SessionPolicyChange.SettingEnum.fromValue(entity.getSetting());
+    } catch (IllegalArgumentException unknown) {
+      log.warn(
+          "Skipped session policy log line {} with a user type or setting this build does not know",
+          entity.getId());
+      return Optional.empty();
+    }
+    return Optional.of(
+        new SessionPolicyChange(
+                userType,
+                setting,
+                entity.getNewValue(),
+                entity.getEffectiveFrom().toInstant(ZoneOffset.UTC).toString())
+            .oldValue(entity.getOldValue())
+            .changedByName(entity.getChangedByName()));
   }
 
   private AccountInactivitySettings inactivitySettings(TenantAdminControlsSettings settings) {

@@ -16,8 +16,8 @@
     </preConditions>
     <sqlFile path="db/changelog/changeset/0053_session_policy_change/createSessionPolicyChange.sql" stripComments="true"/>
     <rollback>
-      <sql>DROP TABLE session_policy_change;</sql>
-      <sql>DROP SEQUENCE sequence_session_policy_change;</sql>
+      <sql>DROP TABLE IF EXISTS session_policy_change;</sql>
+      <sql>DROP SEQUENCE IF EXISTS sequence_session_policy_change;</sql>
     </rollback>
   </changeSet>
 

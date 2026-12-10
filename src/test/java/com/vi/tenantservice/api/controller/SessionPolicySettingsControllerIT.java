@@ -336,4 +336,48 @@ class SessionPolicySettingsControllerIT {
         .andExpect(jsonPath("$[0].changedByName").value(nullValue()))
         .andExpect(jsonPath("$[0].effectiveFrom").value("2026-12-10T12:00:00Z"));
   }
+
+  @Test
+  void aLogLineThisBuildDoesNotKnowIsSkippedInsteadOfBreakingTheLog() throws Exception {
+    mvc.perform(put(URL).with(admin(0)).contentType(APPLICATION_JSON).content(CHANGED))
+        .andExpect(status().isOk());
+    changeRepository.save(
+        com.vi.tenantservice.api.model.SessionPolicyChangeEntity.builder()
+            .userType("guest")
+            .setting("absoluteMaxHours")
+            .newValue("12")
+            .effectiveFrom(java.time.LocalDateTime.of(2026, 12, 10, 12, 0))
+            .build());
+    mvc.perform(get(HISTORY).with(admin(0)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(3)));
+  }
+
+  @Test
+  void anAdminWithoutUsernameClaimIsRecordedByUserIdNotAsTheSystem() throws Exception {
+    var withoutUsername =
+        jwt()
+            .jwt(
+                token ->
+                    token
+                        .subject("admin-subject")
+                        .claim("tenantId", 0)
+                        .claim("userId", "admin-user-id")
+                        .claim("realm_access", Map.of("roles", List.of("tenant-admin"))))
+            .authorities(new SimpleGrantedAuthority("AUTHORIZATION_GET_ALL_TENANTS"));
+    mvc.perform(put(URL).with(withoutUsername).contentType(APPLICATION_JSON).content(CHANGED))
+        .andExpect(status().isOk());
+    mvc.perform(get(HISTORY).with(admin(0)))
+        .andExpect(jsonPath("$[0].changedByName").value("admin-user-id"));
+  }
+
+  @Test
+  void linesOfOneSaveAreListedInFormOrder() throws Exception {
+    mvc.perform(put(URL).with(admin(0)).contentType(APPLICATION_JSON).content(CHANGED))
+        .andExpect(status().isOk());
+    mvc.perform(get(HISTORY).with(admin(0)))
+        .andExpect(jsonPath("$[0].setting").value("inactivityMinutes"))
+        .andExpect(jsonPath("$[1].setting").value("staySignedInEnabled"))
+        .andExpect(jsonPath("$[2].setting").value("staySignedInMaxDays"));
+  }
 }

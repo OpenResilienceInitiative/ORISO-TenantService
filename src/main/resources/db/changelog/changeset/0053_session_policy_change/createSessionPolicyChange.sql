@@ -1,11 +1,11 @@
-CREATE SEQUENCE sequence_session_policy_change
+CREATE SEQUENCE IF NOT EXISTS sequence_session_policy_change
 INCREMENT BY 1
 MINVALUE = 1
 NOMAXVALUE
 START WITH 1
 CACHE 0;
 
-CREATE TABLE session_policy_change (
+CREATE TABLE IF NOT EXISTS session_policy_change (
   id BIGINT NOT NULL,
   user_type VARCHAR(32) NOT NULL,
   setting VARCHAR(64) NOT NULL,

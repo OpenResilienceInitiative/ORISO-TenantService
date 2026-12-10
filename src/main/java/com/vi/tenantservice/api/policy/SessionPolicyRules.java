@@ -4,6 +4,7 @@ import com.vi.tenantservice.api.model.SessionPolicy;
 import com.vi.tenantservice.api.model.SessionPolicySettings;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -12,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
  * ORISO-Frontend#1071 decision D4). The Admin card (ORISO-Admin#1745, {@code
  * src/types/SessionPolicySettings.ts}) checks the same ranges; the server is the authority.
  */
+@Slf4j
 public final class SessionPolicyRules {
 
   public static final String ASKER = "asker";
@@ -52,26 +54,47 @@ public final class SessionPolicyRules {
    */
   public static SessionPolicySettings withDefaults(SessionPolicySettings stored) {
     return new SessionPolicySettings(
-        policyOrDefault(stored == null ? null : stored.getAsker()),
-        policyOrDefault(stored == null ? null : stored.getConsultant()),
+        policyOrDefault(ASKER, stored == null ? null : stored.getAsker()),
+        policyOrDefault(CONSULTANT, stored == null ? null : stored.getConsultant()),
         stored == null || stored.getRevision() == null ? 0L : stored.getRevision());
   }
 
-  private static SessionPolicy policyOrDefault(SessionPolicy stored) {
+  /**
+   * A stored value that is missing or outside today's range (hand-edited row, rollback after a
+   * build with wider ranges) is served as the default, so the app never signs people out at once
+   * and the admin can still save the echoed values.
+   */
+  private static SessionPolicy policyOrDefault(String userType, SessionPolicy stored) {
     if (stored == null) {
       return defaultPolicy();
     }
     SessionPolicy fallback = defaultPolicy();
+    Integer minutes = stored.getInactivityMinutes();
+    Integer days = stored.getStaySignedInMaxDays();
+    boolean minutesValid = minutes != null && isValidInactivityMinutes(minutes);
+    boolean daysValid = days != null && isValidStaySignedInMaxDays(userType, days);
+    if ((minutes != null && !minutesValid) || (days != null && !daysValid)) {
+      log.warn(
+          "Stored session policy for {} is outside the allowed ranges; serving defaults for the"
+              + " affected values until a platform admin saves again",
+          userType);
+    }
     return new SessionPolicy(
-        stored.getInactivityMinutes() == null
-            ? fallback.getInactivityMinutes()
-            : stored.getInactivityMinutes(),
+        minutesValid ? minutes : fallback.getInactivityMinutes(),
         stored.getStaySignedInEnabled() == null
             ? fallback.getStaySignedInEnabled()
             : stored.getStaySignedInEnabled(),
-        stored.getStaySignedInMaxDays() == null
-            ? fallback.getStaySignedInMaxDays()
-            : stored.getStaySignedInMaxDays());
+        daysValid ? days : fallback.getStaySignedInMaxDays());
+  }
+
+  private static boolean isValidInactivityMinutes(int minutes) {
+    return minutes >= INACTIVITY_STEP_MINUTES
+        && minutes <= INACTIVITY_MAX_MINUTES
+        && minutes % INACTIVITY_STEP_MINUTES == 0;
+  }
+
+  private static boolean isValidStaySignedInMaxDays(String userType, int days) {
+    return days >= 1 && days <= STAY_SIGNED_IN_MAX_DAYS_LIMIT.get(userType);
   }
 
   /** Rejects a request with HTTP 400 unless every value is present and inside its range. */
@@ -90,10 +113,7 @@ public final class SessionPolicyRules {
         || policy.getStaySignedInMaxDays() == null) {
       throw badRequest("Every value is required for " + userType);
     }
-    int minutes = policy.getInactivityMinutes();
-    if (minutes < INACTIVITY_STEP_MINUTES
-        || minutes > INACTIVITY_MAX_MINUTES
-        || minutes % INACTIVITY_STEP_MINUTES != 0) {
+    if (!isValidInactivityMinutes(policy.getInactivityMinutes())) {
       throw badRequest(
           userType
               + ": inactivityMinutes must be between "
@@ -103,10 +123,11 @@ public final class SessionPolicyRules {
               + " in steps of "
               + INACTIVITY_STEP_MINUTES);
     }
-    int maxDays = STAY_SIGNED_IN_MAX_DAYS_LIMIT.get(userType);
-    int days = policy.getStaySignedInMaxDays();
-    if (days < 1 || days > maxDays) {
-      throw badRequest(userType + ": staySignedInMaxDays must be between 1 and " + maxDays);
+    if (!isValidStaySignedInMaxDays(userType, policy.getStaySignedInMaxDays())) {
+      throw badRequest(
+          userType
+              + ": staySignedInMaxDays must be between 1 and "
+              + STAY_SIGNED_IN_MAX_DAYS_LIMIT.get(userType));
     }
   }
 
