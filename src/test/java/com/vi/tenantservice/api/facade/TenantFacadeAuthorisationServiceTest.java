@@ -359,7 +359,7 @@ class TenantFacadeAuthorisationServiceTest {
     when(tenantFacadeChangeDetectionService.determineChangedSettings(tenantDTO, tenantEntity))
         .thenReturn(Lists.newArrayList());
     when(tenantFacadeChangeDetectionService.determineChangedSettings(tenantDTO, tenantEntity))
-        .thenReturn(Lists.newArrayList(TenantSetting.ENABLE_TOPICS_IN_REGISTRATION));
+        .thenReturn(Lists.newArrayList(TenantSetting.FEATURE_TOOLS_ENABLED));
     // when
     tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
         tenantDTO, tenantEntity);

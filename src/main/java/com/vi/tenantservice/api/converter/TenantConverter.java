@@ -100,9 +100,12 @@ public class TenantConverter {
 
   private TenantSettings toEntitySettings(Settings settings) {
     return TenantSettings.builder()
-        .topicsInRegistrationEnabled(settings.getTopicsInRegistrationEnabled())
+        // Topics are always on; a write of these switches is ignored.
+        // Decision:
+        // https://github.com/OpenResilienceInitiative/ORISO-Frontend/issues/2926#issuecomment-7620392238
+        .topicsInRegistrationEnabled(Boolean.TRUE)
         .featureDemographicsEnabled(settings.getFeatureDemographicsEnabled())
-        .featureTopicsEnabled(settings.getFeatureTopicsEnabled())
+        .featureTopicsEnabled(Boolean.TRUE)
         .featureAppointmentsEnabled(settings.getFeatureAppointmentsEnabled())
         .featureStatisticsEnabled(settings.getFeatureStatisticsEnabled())
         .featureGroupChatV2Enabled(settings.getFeatureGroupChatV2Enabled())
@@ -521,7 +524,10 @@ public class TenantConverter {
 
   private Settings getSettings(TenantRestrictedData tenant) {
     if (tenant.getSettings() == null) {
-      return new Settings();
+      // Topics are always on, even for a tenant without stored settings.
+      // Decision:
+      // https://github.com/OpenResilienceInitiative/ORISO-Frontend/issues/2926#issuecomment-7620392238
+      return new Settings().featureTopicsEnabled(true).topicsInRegistrationEnabled(true);
     } else {
       return getSettingsIfNotNull(tenant.getSettings());
     }

@@ -2092,13 +2092,66 @@ class TenantControllerIT {
     var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
     var echoed = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(current);
     var settings = (com.fasterxml.jackson.databind.node.ObjectNode) echoed.get("settings");
-    settings.put("topicsInRegistrationEnabled", false);
+    boolean demographicsBefore = settings.get("featureDemographicsEnabled").asBoolean(false);
+    settings.put("featureDemographicsEnabled", !demographicsBefore);
 
     putTenant1AsTenantAdmin(mapper.writeValueAsString(echoed))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.settings.topicsInRegistrationEnabled", is(false)))
+        .andExpect(jsonPath("$.settings.featureDemographicsEnabled", is(!demographicsBefore)))
         .andExpect(jsonPath("$.content.erstantwortGreeting.de", is("Willkommen.")))
         .andExpect(jsonPath("$.content.erstantwortWhoReadsAlong").isEmpty());
+    mockMvc
+        .perform(get(EXISTING_TENANT_VIA_ADMIN).with(authentication(caller.build())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.featureDemographicsEnabled", is(!demographicsBefore)));
+  }
+
+  @Test
+  void updateTenant_Should_ignoreTopicSwitchesOff_WhenSingleTenantAdminSendsThem()
+      throws Exception {
+    // Topics are always on; a write is ignored and needs no permission:
+    // https://github.com/OpenResilienceInitiative/ORISO-Frontend/issues/2926#issuecomment-7620392238
+    when(authorisationService.findTenantIdInAccessToken()).thenReturn(Optional.of(1L));
+    when(authorisationService.hasRole(SINGLE_TENANT_ADMIN.getValue())).thenReturn(true);
+    when(consultingTypeService.getConsultingTypesByTenantId(1))
+        .thenReturn(
+            new com.vi.tenantservice.consultingtypeservice.generated.web.model
+                    .FullConsultingTypeResponseDTO()
+                .id(CONSULTING_TYPE_ID)
+                .isVideoCallAllowed(true)
+                .languageFormal(true));
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    var request =
+        (com.fasterxml.jackson.databind.node.ObjectNode)
+            mapper.readTree(
+                multilingualTenantTestDataBuilder
+                    .withId(1L)
+                    .withName("tenant")
+                    .withLicensing(5)
+                    .withSubdomain("happylife")
+                    .withSettingTopicsInRegistrationEnabled(false)
+                    .jsonify());
+    var settings = (com.fasterxml.jackson.databind.node.ObjectNode) request.get("settings");
+    settings.put("featureTopicsEnabled", false);
+    settings.put("topicsInRegistrationEnabled", false);
+    var singleTenantAdmin =
+        new AuthenticationMockBuilder().withUserRole(SINGLE_TENANT_ADMIN.getValue()).build();
+
+    mockMvc
+        .perform(
+            put(EXISTING_TENANT_VIA_ADMIN)
+                .with(authentication(singleTenantAdmin))
+                .contentType(APPLICATION_JSON)
+                .content(mapper.writeValueAsString(request)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.featureTopicsEnabled", is(true)))
+        .andExpect(jsonPath("$.settings.topicsInRegistrationEnabled", is(true)));
+
+    mockMvc
+        .perform(get(EXISTING_TENANT_VIA_ADMIN).with(authentication(singleTenantAdmin)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.featureTopicsEnabled", is(true)))
+        .andExpect(jsonPath("$.settings.topicsInRegistrationEnabled", is(true)));
   }
 
   @Test

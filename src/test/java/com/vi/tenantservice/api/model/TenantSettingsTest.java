@@ -31,6 +31,22 @@ class TenantSettingsTest {
   }
 
   @Test
+  void applyDefaults_should_switchTopicsOn_whateverWasStored() {
+    // Topics and the registration topic filter are always on.
+    // Decision:
+    // https://github.com/OpenResilienceInitiative/ORISO-Frontend/issues/2926#issuecomment-7620392238
+    for (String stored :
+        new String[] {
+          "{}", "{\"featureTopicsEnabled\":false,\"topicsInRegistrationEnabled\":false}"
+        }) {
+      var settings = JsonConverter.convertFromJson(stored).applyDefaults();
+
+      assertThat(settings.getFeatureTopicsEnabled()).isTrue();
+      assertThat(settings.getTopicsInRegistrationEnabled()).isTrue();
+    }
+  }
+
+  @Test
   void applyDefaults_should_switchTheTeamChatOn_whenNoValueWasStored() {
     // ORISO-Admin#1561: one default for the whole cascade. The policy view already reads an unset
     // Träger switch as on; the settings the backend gates read must say the same.
