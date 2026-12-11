@@ -211,8 +211,7 @@ public class MultilingualTenantTestDataBuilder {
                 .secure(false)
                 .username("smtp-user")
                 .password(password)
-                .from("notifications@example.org")
-                .emailThemeColor("#123456"));
+                .from("notifications@example.org"));
     return this;
   }
 

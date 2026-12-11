@@ -13,7 +13,7 @@ public record SystemEmailContext(
   public record MailSettings(
       Boolean featureSystemNotificationEmailsEnabled, TenantSmtpMode smtpMode, MailSmtp smtp) {}
 
-  public record MailSmtp(boolean enabled, String emailThemeColor, boolean configured) {}
+  public record MailSmtp(boolean enabled, boolean configured) {}
 
   public static SystemEmailContext from(TenantDTO tenant, TenantSettings settings) {
     TenantSmtpSettings smtp = settings == null ? null : settings.getSmtp();
@@ -42,10 +42,7 @@ public record SystemEmailContext(
             settings == null || settings.getSmtpMode() == null
                 ? TenantSmtpMode.PLATFORM
                 : settings.getSmtpMode(),
-            new MailSmtp(
-                smtp != null && smtp.isEnabled(),
-                smtp == null ? null : smtp.getEmailThemeColor(),
-                configured)));
+            new MailSmtp(smtp != null && smtp.isEnabled(), configured)));
   }
 
   private static boolean notBlank(String value) {

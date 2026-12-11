@@ -4206,9 +4206,6 @@ components:
         from:
           type: string
           example: "notifications@oriso.org"
-        emailThemeColor:
-          type: string
-          example: "#0f3b8f"
 
     MultilingualContent:
       type: object
