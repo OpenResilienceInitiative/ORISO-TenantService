@@ -452,6 +452,8 @@ public class TenantConverter {
           .themingSecondaryColor(tenantDTO.getTheming().getSecondaryColor())
           .themingAccent(tenantDTO.getTheming().getAccent())
           .themingSignal(tenantDTO.getTheming().getSignal())
+          // Grautonwärme: null stays null (not set, follows the platform); 0 is a neutral choice.
+          .themingGreyWarmth(tenantDTO.getTheming().getGreyWarmth())
           // Stored as the enum name; null stays null and reads back as NONE.
           .themingLoginEffect(
               tenantDTO.getTheming().getLoginEffect() == null
@@ -1290,6 +1292,7 @@ public class TenantConverter {
         .secondaryColor(tenant.getThemingSecondaryColor())
         .accent(tenant.getThemingAccent())
         .signal(tenant.getThemingSignal())
+        .greyWarmth(tenant.getThemingGreyWarmth())
         .loginEffect(toLoginEffect(tenant.getThemingLoginEffect()))
         .avatarSetAskers(AvatarSetFields.askers(tenant.getThemingAvatarSetAskers()))
         .avatarSetCounsellors(AvatarSetFields.counsellors(tenant.getThemingAvatarSetCounsellors()));

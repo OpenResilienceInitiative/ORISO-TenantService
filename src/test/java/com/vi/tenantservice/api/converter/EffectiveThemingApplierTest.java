@@ -71,4 +71,37 @@ class EffectiveThemingApplierTest {
     assertThat(tenant.getAvatarSetCounsellors())
         .isEqualTo(Theming.AvatarSetCounsellorsEnum.INITIALS);
   }
+
+  @Test
+  void applyTo_shouldInheritThePlatformGreyWarmthLikeTheSignalColour() {
+    var platform = new Theming().greyWarmth(6).signal("#ff0000");
+    var tenant = new Theming();
+
+    applier.applyTo(tenant, platform);
+
+    assertThat(tenant.getGreyWarmth()).isEqualTo(6);
+    assertThat(tenant.getSignal()).isEqualTo("#ff0000");
+  }
+
+  @Test
+  void applyTo_shouldKeepTheTenantsOwnGreyWarmthIncludingNeutralZero() {
+    var platform = new Theming().greyWarmth(6);
+    var neutral = new Theming().greyWarmth(0);
+    var cool = new Theming().greyWarmth(-12);
+
+    applier.applyTo(neutral, platform);
+    applier.applyTo(cool, platform);
+
+    assertThat(neutral.getGreyWarmth()).isZero();
+    assertThat(cool.getGreyWarmth()).isEqualTo(-12);
+  }
+
+  @Test
+  void applyTo_shouldLeaveTheGreyWarmthUnsetWhenNeitherTenantNorPlatformSetIt() {
+    var tenant = new Theming();
+
+    applier.applyTo(tenant, new Theming().signal("#ff0000"));
+
+    assertThat(tenant.getGreyWarmth()).isNull();
+  }
 }

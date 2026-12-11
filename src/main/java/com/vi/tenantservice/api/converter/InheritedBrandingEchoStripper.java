@@ -70,6 +70,12 @@ public class InheritedBrandingEchoStripper {
         Theming::setSignal);
     stripEcho(
         submitted,
+        existing.getThemingGreyWarmth(),
+        platform.getThemingGreyWarmth(),
+        Theming::getGreyWarmth,
+        Theming::setGreyWarmth);
+    stripEcho(
+        submitted,
         // an unknown stored name reads as unset, so it counts as missing here too
         AvatarSetFields.knownAskers(existing),
         platform.getThemingAvatarSetAskers(),
@@ -111,15 +117,22 @@ public class InheritedBrandingEchoStripper {
         effectivePlatform.getSignal(),
         Theming::getSignal,
         Theming::setSignal);
+    stripEcho(
+        submitted,
+        existing.getThemingGreyWarmth(),
+        effectivePlatform.getGreyWarmth(),
+        Theming::getGreyWarmth,
+        Theming::setGreyWarmth);
   }
 
-  private static void stripEcho(
+  private static <T> void stripEcho(
       Theming submitted,
-      String existingValue,
-      String platformValue,
-      Function<Theming, String> getter,
-      BiConsumer<Theming, String> setter) {
-    boolean existingIsMissing = existingValue == null || existingValue.isBlank();
+      T existingValue,
+      T platformValue,
+      Function<Theming, T> getter,
+      BiConsumer<Theming, T> setter) {
+    boolean existingIsMissing =
+        existingValue == null || existingValue instanceof String text && text.isBlank();
     if (existingIsMissing
         && platformValue != null
         && platformValue.equals(getter.apply(submitted))) {

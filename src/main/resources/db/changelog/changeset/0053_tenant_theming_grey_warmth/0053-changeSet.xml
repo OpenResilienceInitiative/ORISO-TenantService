@@ -1,0 +1,32 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.6.xsd">
+
+    <!--
+      Grautonwärme (ORISO-Frontend#2926 decision C, spec ORISO-Admin#1374): an integer
+      from -12 (cool, towards blue) to +12 (warm, towards red/orange) that tints the grey
+      surfaces of a Träger. The range is enforced by the API, not by the column.
+
+      MIGRATION DECISION: deliberately NO backfill. NULL means "not set" and follows the
+      platform tenant like theming_signal; NULL on the platform too keeps the default
+      palette exactly as today. Writing 0 into every row would pin each Träger to
+      "neutral" and stop it following a later platform choice.
+
+      The precondition marks the changeset ran where the column already exists, so it is
+      safe on fresh and on already-patched databases.
+    -->
+    <changeSet author="oriso" id="addThemingGreyWarmth">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="tenant" columnName="theming_grey_warmth"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="tenant">
+            <column name="theming_grey_warmth" type="INT">
+                <constraints nullable="true"/>
+            </column>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="tenant" columnName="theming_grey_warmth"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

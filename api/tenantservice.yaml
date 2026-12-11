@@ -2725,6 +2725,21 @@ components:
             Optional signal/attention colour of the tenant seed set (errors, warnings,
             destructive actions). Persisted so nothing the Admin panel submits is silently
             dropped; may be null when the tenant has never configured one.
+        greyWarmth:
+          type: integer
+          format: int32
+          minimum: -12
+          maximum: 12
+          nullable: true
+          example: 4
+          description: >-
+            Grautonwärme (ORISO-Frontend#2926 decision C, ORISO-Admin#1374). Tints the grey
+            surfaces warm (positive, towards red/orange) or cool (negative, towards blue), from
+            -12 to +12; 0 is a deliberate neutral choice. Null means not set: the tenant follows
+            the platform tenant (in the public, effective theming the platform value is already
+            filled in), and null on the platform too keeps the default palette exactly as before.
+            Stored like `signal`: on update, null clears the stored value. A value outside
+            -12..12 is refused with 400.
         avatarSetAskers:
           type: string
           enum: [animals, geometry, persons]

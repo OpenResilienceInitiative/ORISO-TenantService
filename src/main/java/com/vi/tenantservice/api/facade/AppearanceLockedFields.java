@@ -143,6 +143,9 @@ final class AppearanceLockedFields {
         existing.getThemingSecondaryColor());
     differs(changed, "theming.accent", theming.getAccent(), existing.getThemingAccent());
     differs(changed, "theming.signal", theming.getSignal(), existing.getThemingSignal());
+    if (!Objects.equals(theming.getGreyWarmth(), existing.getThemingGreyWarmth())) {
+      changed.add("theming.greyWarmth");
+    }
     differs(
         changed,
         "theming.loginEffect",

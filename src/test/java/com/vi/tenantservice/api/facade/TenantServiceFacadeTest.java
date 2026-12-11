@@ -1,6 +1,7 @@
 package com.vi.tenantservice.api.facade;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -627,6 +628,31 @@ class TenantServiceFacadeTest {
     assertThat(platform.getTheming().getSignal()).isEqualTo("#b1005e");
     assertThat(platform.getTheming().getSecondaryColor()).isNull();
     assertThat(platform.getTheming().getAssistantName()).isNull();
+  }
+
+  @Test
+  void getPlatformBrandingTenant_Should_inheritTheMainTenantGreyWarmthLikeItsSignalColour() {
+    givenSingleDomainWithMainTenant("app");
+    var main = new Theming().logo("main-logo").signal("#b1005e").greyWarmth(-6);
+    var mainData = tenantDataWithTheming(main);
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.empty());
+    when(tenantService.findRestrictedTenantDataBySubdomain("app"))
+        .thenReturn(Optional.of(mainData));
+
+    Theming platform = tenantServiceFacade.getPlatformBrandingTenant().orElseThrow().getTheming();
+
+    assertThat(platform.getSignal()).isEqualTo("#b1005e");
+    assertThat(platform.getGreyWarmth()).isEqualTo(-6);
+  }
+
+  @Test
+  void updateTenant_Should_refuseAGreyWarmthOutOfRangeBeforeSanitizingOrSaving() {
+    tenantMultilingualDTO.setTheming(new Theming().greyWarmth(13));
+
+    assertThatThrownBy(() -> tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO))
+        .isInstanceOf(TenantBadRequestException.class);
+
+    verify(tenantService, never()).update(any());
   }
 
   @Test

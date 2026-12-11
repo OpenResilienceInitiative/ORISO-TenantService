@@ -70,6 +70,7 @@ import com.vi.tenantservice.api.service.search.TenantSearchText;
 import com.vi.tenantservice.api.tenant.SubdomainExtractor;
 import com.vi.tenantservice.api.tenant.TenantResolverService;
 import com.vi.tenantservice.api.validation.ErstantwortPublication;
+import com.vi.tenantservice.api.validation.GreyWarmthValidator;
 import com.vi.tenantservice.api.validation.SubdomainValidator;
 import com.vi.tenantservice.api.validation.TenantInputSanitizer;
 import com.vi.tenantservice.config.security.AuthorisationService;
@@ -621,6 +622,7 @@ public class TenantServiceFacade {
     validateContent(tenantDTO, isoCountries);
     validateSettings(tenantDTO.getSettings());
     AssistantIdentityValidator.validate(tenantDTO.getTheming());
+    GreyWarmthValidator.validate(tenantDTO.getTheming());
   }
 
   private void validateSettings(Settings settings) {
@@ -1501,6 +1503,8 @@ public class TenantServiceFacade {
     return platform;
   }
 
+  // The grey warmth is deliberately not required here: null is its normal "default palette" state,
+  // so requiring it would send every lookup to the main tenant.
   private static boolean hasAllImagesAndColours(Theming theming) {
     return !isBlank(theming.getLogo())
         && !isBlank(theming.getAssociationLogo())
@@ -1511,9 +1515,10 @@ public class TenantServiceFacade {
   }
 
   /**
-   * The images and brand colours of the main tenant (primary, accent, signal), never its secondary
-   * colour, login effect or assistant: these are what Admin → Appearance shows as platform
-   * branding. Best effort -- an unreachable settings service must not break a public tenant lookup.
+   * The images and brand colours of the main tenant (primary, accent, signal, grey warmth), never
+   * its secondary colour, login effect or assistant: these are what Admin → Appearance shows as
+   * platform branding. Best effort -- an unreachable settings service must not break a public
+   * tenant lookup.
    */
   private Theming getMainTenantBranding(String lang) {
     if (!multitenancyWithSingleDomain) {
@@ -1551,7 +1556,8 @@ public class TenantServiceFacade {
                     .favicon(theming.getFavicon())
                     .primaryColor(theming.getPrimaryColor())
                     .accent(theming.getAccent())
-                    .signal(theming.getSignal()))
+                    .signal(theming.getSignal())
+                    .greyWarmth(theming.getGreyWarmth()))
         .orElse(null);
   }
 

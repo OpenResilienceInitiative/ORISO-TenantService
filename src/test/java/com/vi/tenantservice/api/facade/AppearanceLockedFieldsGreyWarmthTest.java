@@ -1,0 +1,42 @@
+package com.vi.tenantservice.api.facade;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.vi.tenantservice.api.model.MultilingualTenantDTO;
+import com.vi.tenantservice.api.model.TenantEntity;
+import com.vi.tenantservice.api.model.Theming;
+import org.junit.jupiter.api.Test;
+
+/** The grey warmth is branding, so the "organisation admins may edit" switch locks it too. */
+class AppearanceLockedFieldsGreyWarmthTest {
+
+  @Test
+  void changed_should_listAChangedGreyWarmth() {
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(3);
+    var submitted = new MultilingualTenantDTO().theming(new Theming().greyWarmth(-3));
+
+    assertThat(AppearanceLockedFields.changed(submitted, existing, () -> null))
+        .contains("theming.greyWarmth");
+  }
+
+  @Test
+  void changed_should_listAClearedGreyWarmth() {
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(3);
+    var submitted = new MultilingualTenantDTO().theming(new Theming());
+
+    assertThat(AppearanceLockedFields.changed(submitted, existing, () -> null))
+        .contains("theming.greyWarmth");
+  }
+
+  @Test
+  void changed_should_notListAnUnchangedGreyWarmth() {
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(0);
+    var submitted = new MultilingualTenantDTO().theming(new Theming().greyWarmth(0));
+
+    assertThat(AppearanceLockedFields.changed(submitted, existing, () -> null))
+        .doesNotContain("theming.greyWarmth");
+  }
+}

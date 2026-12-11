@@ -136,4 +136,42 @@ class InheritedBrandingEchoStripperTest {
 
     assertThat(submitted.getAvatarSetAskers()).isNull();
   }
+
+  @Test
+  void strip_shouldNotMaterializeAnInheritedGreyWarmthOnAnUnchangedTenantSave() {
+    var submitted = new Theming().greyWarmth(4);
+    var platform = new TenantEntity();
+    platform.setThemingGreyWarmth(4);
+
+    stripper.strip(submitted, new TenantEntity(), platform);
+
+    assertThat(submitted.getGreyWarmth()).isNull();
+  }
+
+  @Test
+  void strip_shouldKeepAGreyWarmthTheTenantChoseItselfOrThatDiffers() {
+    var platform = new TenantEntity();
+    platform.setThemingGreyWarmth(4);
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(4);
+    var ownChoice = new Theming().greyWarmth(4);
+    var different = new Theming().greyWarmth(-3);
+
+    stripper.strip(ownChoice, existing, platform);
+    stripper.strip(different, new TenantEntity(), platform);
+
+    assertThat(ownChoice.getGreyWarmth()).isEqualTo(4);
+    assertThat(different.getGreyWarmth()).isEqualTo(-3);
+  }
+
+  @Test
+  void stripInheritedColours_shouldClearAGreyWarmthEchoedFromTheMainTenant() {
+    var submitted = new Theming().greyWarmth(-5).signal("#b1005e");
+    var effectivePlatform = new Theming().greyWarmth(-5).signal("#b1005e");
+
+    stripper.stripInheritedColours(submitted, new TenantEntity(), effectivePlatform);
+
+    assertThat(submitted.getGreyWarmth()).isNull();
+    assertThat(submitted.getSignal()).isNull();
+  }
 }
