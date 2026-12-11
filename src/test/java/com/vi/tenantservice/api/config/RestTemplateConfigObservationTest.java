@@ -4,6 +4,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
@@ -13,6 +14,18 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationHandler;
 import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.tracing.handler.DefaultTracingObservationHandler;
+import io.micrometer.tracing.handler.PropagatingSenderTracingObservationHandler;
+import io.micrometer.tracing.otel.bridge.OtelCurrentTraceContext;
+import io.micrometer.tracing.otel.bridge.OtelPropagator;
+import io.micrometer.tracing.otel.bridge.OtelTracer;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
+import io.opentelemetry.context.propagation.ContextPropagators;
+import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
+import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.sdk.trace.data.SpanData;
+import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -56,6 +69,47 @@ class RestTemplateConfigObservationTest {
     wireMockServer.verify(
         getRequestedFor(urlEqualTo("/users/1"))
             .withHeader("traceparent", equalTo("00-test-propagated")));
+  }
+
+  @Test
+  void restTemplate_shouldCreateAClientSpanUnderTheCurrentSpanAndSendItsTraceparent() {
+    wireMockServer.stubFor(get(urlEqualTo("/users/1")).willReturn(aResponse().withStatus(200)));
+    var exporter = InMemorySpanExporter.create();
+    var tracerProvider =
+        SdkTracerProvider.builder().addSpanProcessor(SimpleSpanProcessor.create(exporter)).build();
+    var otelTracer = tracerProvider.get("test");
+    var tracer = new OtelTracer(otelTracer, new OtelCurrentTraceContext(), event -> {});
+    var propagator =
+        new OtelPropagator(
+            ContextPropagators.create(W3CTraceContextPropagator.getInstance()), otelTracer);
+    var registry = ObservationRegistry.create();
+    registry
+        .observationConfig()
+        .observationHandler(
+            new ObservationHandler.FirstMatchingCompositeObservationHandler(
+                new PropagatingSenderTracingObservationHandler<>(tracer, propagator),
+                new DefaultTracingObservationHandler(tracer)));
+    RestTemplate restTemplate = new RestTemplateConfig().restTemplate(providerOf(registry));
+
+    Observation.createNotStarted("incoming request", registry)
+        .observe(
+            () -> restTemplate.getForObject(wireMockServer.baseUrl() + "/users/1", String.class));
+
+    SpanData parent = onlySpanOfKind(exporter, SpanKind.INTERNAL);
+    SpanData client = onlySpanOfKind(exporter, SpanKind.CLIENT);
+    assertThat(client.getTraceId()).isEqualTo(parent.getTraceId());
+    assertThat(client.getParentSpanId()).isEqualTo(parent.getSpanId());
+    wireMockServer.verify(
+        getRequestedFor(urlEqualTo("/users/1"))
+            .withHeader(
+                "traceparent",
+                matching("00-" + client.getTraceId() + "-" + client.getSpanId() + "-[0-9a-f]{2}")));
+  }
+
+  private static SpanData onlySpanOfKind(InMemorySpanExporter exporter, SpanKind kind) {
+    var spans = exporter.getFinishedSpanItems().stream().filter(s -> s.getKind() == kind).toList();
+    assertThat(spans).hasSize(1);
+    return spans.get(0);
   }
 
   @Test
