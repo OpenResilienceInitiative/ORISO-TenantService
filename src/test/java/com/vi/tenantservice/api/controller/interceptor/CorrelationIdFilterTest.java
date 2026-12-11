@@ -69,4 +69,24 @@ class CorrelationIdFilterTest {
 
     assertThat(seen.get()).isEqualTo("3f2b6c1e-9a1d-4c55-8f0e-2b7d9e4a1c10");
   }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({
+    "max.mustermann@example.org, false",
+    "015112345678 ext, false",
+    "abcdefg, false",
+    "abcdefgh, true",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, true",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, false"
+  })
+  void doFilter_shouldOnlyKeepIdsOfSafeCharactersAndLength(String incoming, boolean kept)
+      throws Exception {
+    var seen = new AtomicReference<String>();
+    var request = new MockHttpServletRequest();
+    request.addHeader("X-Correlation-ID", incoming);
+
+    filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> seen.set(MDC.get("CID")));
+
+    assertThat(seen.get().equals(incoming)).isEqualTo(kept);
+  }
 }

@@ -5,6 +5,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -13,6 +14,7 @@ import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationHandler;
 import io.micrometer.observation.ObservationRegistry;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -57,6 +59,27 @@ class RestTemplateConfigObservationTest {
   }
 
   @Test
+  void restTemplate_shouldNotExportQueryValuesInTheObservedUrlOrUriTag() {
+    wireMockServer.stubFor(
+        get(urlPathEqualTo("/protocol/openid-connect/logout"))
+            .willReturn(aResponse().withStatus(200)));
+    var keyValues = new AtomicReference<String>();
+    var registry = ObservationRegistry.create();
+    registry.observationConfig().observationHandler(new KeyValueCapturingHandler(keyValues));
+
+    RestTemplate restTemplate = new RestTemplateConfig().restTemplate(providerOf(registry));
+    restTemplate.getForEntity(
+        wireMockServer.baseUrl() + "/protocol/openid-connect/logout?id_token_hint={hint}",
+        String.class,
+        "secret-id-token");
+
+    assertThat(keyValues.get())
+        .contains("/protocol/openid-connect/logout")
+        .doesNotContain("secret-id-token")
+        .doesNotContain("id_token_hint");
+  }
+
+  @Test
   void restTemplate_shouldStillWorkWhenNoObservationRegistryExists() {
     wireMockServer.stubFor(get(urlEqualTo("/ping")).willReturn(aResponse().withStatus(200)));
 
@@ -74,6 +97,22 @@ class RestTemplateConfigObservationTest {
     var factory = new StaticListableBeanFactory();
     factory.addBean("observationRegistry", registry);
     return factory.getBeanProvider(ObservationRegistry.class);
+  }
+
+  /** Records every key value the observation exports (metric tags and span attributes). */
+  private record KeyValueCapturingHandler(AtomicReference<String> keyValues)
+      implements ObservationHandler<ClientRequestObservationContext> {
+
+    @Override
+    public void onStop(ClientRequestObservationContext context) {
+      keyValues.set(
+          context.getLowCardinalityKeyValues() + " " + context.getHighCardinalityKeyValues());
+    }
+
+    @Override
+    public boolean supportsContext(Observation.Context context) {
+      return context instanceof ClientRequestObservationContext;
+    }
   }
 
   /** Stands in for the tracing handler: it writes the propagation header on the sender side. */

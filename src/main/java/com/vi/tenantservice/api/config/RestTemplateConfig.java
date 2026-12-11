@@ -27,7 +27,9 @@ public class RestTemplateConfig {
    * <p>The template is built by hand, so Spring Boot's RestTemplate observation customizer never
    * reaches it. It gets the application's {@link ObservationRegistry} here instead: each outbound
    * call then becomes a client span and carries {@code traceparent}, so a trace that crosses
-   * TenantService into UserService or ConsultingTypeService stays one trace in SigNoz.
+   * TenantService into UserService or ConsultingTypeService stays one trace in SigNoz. Query
+   * strings are left out of the exported URL and URI tag (see {@link
+   * QueryFreeClientRequestObservationConvention}), because they can carry tokens.
    *
    * @param observationRegistry the application's registry; absent in slim test contexts
    * @return {@link RestTemplate}
@@ -41,6 +43,7 @@ public class RestTemplateConfig {
     restTemplate.setErrorHandler(new CustomResponseErrorHandler());
     restTemplate.setObservationRegistry(
         observationRegistry.getIfAvailable(() -> ObservationRegistry.NOOP));
+    restTemplate.setObservationConvention(new QueryFreeClientRequestObservationConvention());
     return restTemplate;
   }
 }
