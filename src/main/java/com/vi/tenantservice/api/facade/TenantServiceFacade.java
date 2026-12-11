@@ -784,6 +784,7 @@ public class TenantServiceFacade {
         sanitizedTenantDTO.getSubdomain(), existingTenantEntity.getSubdomain());
     // Before the permission check: branding the form merely echoed from the platform is no change.
     // Only a submitted theme can echo platform branding; metadata-only updates never read tenant 0.
+    Theming effectivePlatformTheming = null;
     if (existingTenantEntity.getId() != TECHNICAL_TENANT_ID
         && sanitizedTenantDTO.getTheming() != null) {
       tenantService
@@ -792,10 +793,9 @@ public class TenantServiceFacade {
               platform ->
                   inheritedBrandingEchoStripper.strip(
                       sanitizedTenantDTO.getTheming(), existingTenantEntity, platform));
+      effectivePlatformTheming = getPlatformTheming(translationService.getCurrentLanguageContext());
       inheritedBrandingEchoStripper.stripInheritedColours(
-          sanitizedTenantDTO.getTheming(),
-          existingTenantEntity,
-          getPlatformTheming(translationService.getCurrentLanguageContext()));
+          sanitizedTenantDTO.getTheming(), existingTenantEntity, effectivePlatformTheming);
     }
     // ORISO-Admin#1527: on every update path, an avatar set the client left out keeps its stored
     // value (an older Admin never sends them). After the echo stripping, so an inherited echo
@@ -803,6 +803,10 @@ public class TenantServiceFacade {
     AvatarSetFields.keepOmitted(sanitizedTenantDTO.getTheming(), existingTenantEntity);
     tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
         sanitizedTenantDTO, existingTenantEntity);
+    // Grautonwärme: after the permission check, which must see a reset (the platform value) as a
+    // change; null/absent keeps the stored value, the platform value becomes null ("inherit").
+    inheritedBrandingEchoStripper.resolveGreyWarmth(
+        sanitizedTenantDTO.getTheming(), existingTenantEntity, effectivePlatformTheming);
     settingsTelemetry.recordSave();
     tenantFacadeDependentSettingsOverrideService.overrideDependentSettingsOnUpdate(
         sanitizedTenantDTO, existingTenantEntity);

@@ -125,6 +125,29 @@ public class InheritedBrandingEchoStripper {
         Theming::setGreyWarmth);
   }
 
+  /**
+   * Grautonwärme on update, after the appearance lock check has seen the submitted value. Null or
+   * absent keeps the stored value: an Admin built before the field never sends it. A value equal to
+   * the effective platform value is the reset to "inherit" and is stored as null, even when the
+   * Träger had its own value (and, as with the colours, even when chosen deliberately). {@code
+   * effectivePlatform} null means there is nothing to inherit from (the technical tenant itself); a
+   * platform without a value offers no reset either.
+   */
+  public void resolveGreyWarmth(
+      Theming submitted, TenantEntity existing, Theming effectivePlatform) {
+    if (submitted == null || existing == null) {
+      return;
+    }
+    if (submitted.getGreyWarmth() == null) {
+      submitted.setGreyWarmth(existing.getThemingGreyWarmth());
+      return;
+    }
+    Integer platformValue = effectivePlatform == null ? null : effectivePlatform.getGreyWarmth();
+    if (submitted.getGreyWarmth().equals(platformValue)) {
+      submitted.setGreyWarmth(null);
+    }
+  }
+
   private static <T> void stripEcho(
       Theming submitted,
       T existingValue,

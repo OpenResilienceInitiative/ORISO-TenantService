@@ -174,4 +174,62 @@ class InheritedBrandingEchoStripperTest {
     assertThat(submitted.getGreyWarmth()).isNull();
     assertThat(submitted.getSignal()).isNull();
   }
+
+  @Test
+  void resolveGreyWarmth_shouldKeepTheStoredValueWhenTheSubmissionLeavesItOut() {
+    var submitted = new Theming();
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(4);
+
+    stripper.resolveGreyWarmth(submitted, existing, new Theming().greyWarmth(6));
+
+    assertThat(submitted.getGreyWarmth()).isEqualTo(4);
+  }
+
+  @Test
+  void resolveGreyWarmth_shouldClearAStoredValueWhenThePlatformValueIsSent() {
+    // Reset to "inherit": the Admin sends the platform's effective value.
+    var submitted = new Theming().greyWarmth(6);
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(4);
+
+    stripper.resolveGreyWarmth(submitted, existing, new Theming().greyWarmth(6));
+
+    assertThat(submitted.getGreyWarmth()).isNull();
+  }
+
+  @Test
+  void resolveGreyWarmth_shouldKeepAValueThatDiffersFromThePlatform() {
+    var submitted = new Theming().greyWarmth(0);
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(4);
+
+    stripper.resolveGreyWarmth(submitted, existing, new Theming().greyWarmth(6));
+
+    assertThat(submitted.getGreyWarmth()).isZero();
+  }
+
+  @Test
+  void resolveGreyWarmth_shouldNotResetWhenThePlatformHasNoValue() {
+    var neutral = new Theming().greyWarmth(0);
+    var omitted = new Theming();
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(4);
+
+    stripper.resolveGreyWarmth(neutral, existing, new Theming());
+    stripper.resolveGreyWarmth(omitted, existing, null);
+
+    assertThat(neutral.getGreyWarmth()).isZero();
+    assertThat(omitted.getGreyWarmth()).isEqualTo(4);
+  }
+
+  @Test
+  void resolveGreyWarmth_shouldIgnoreAMissingTheming() {
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(4);
+
+    stripper.resolveGreyWarmth(null, existing, new Theming().greyWarmth(6));
+
+    assertThat(existing.getThemingGreyWarmth()).isEqualTo(4);
+  }
 }

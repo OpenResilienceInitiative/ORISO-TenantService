@@ -2738,8 +2738,13 @@ components:
             -12 to +12; 0 is a deliberate neutral choice. Null means not set: the tenant follows
             the platform tenant (in the public, effective theming the platform value is already
             filled in), and null on the platform too keeps the default palette exactly as before.
-            Stored like `signal`: on update, null clears the stored value. A value outside
-            -12..12 is refused with 400.
+            On update, null or absent keeps the stored value (Admin builds that do not know the
+            field never send it), so it can neither clear the value nor count as an appearance
+            change. To reset to "inherit", send the platform's effective value (as read from the
+            public tenant of the platform); it is then stored as null. As with `signal`, a value
+            deliberately chosen equal to the platform value is likewise stored as "inherit" and
+            follows later platform changes. While the platform has no value there is no reset;
+            0 is the neutral choice. A value outside -12..12 is refused with 400.
         avatarSetAskers:
           type: string
           enum: [animals, geometry, persons]

@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -1293,6 +1294,52 @@ class TenantServiceFacadeTest {
         .isEqualTo(Theming.AvatarSetAskersEnum.PERSONS);
     assertThat(sanitizedTenantDTO.getTheming().getAvatarSetCounsellors())
         .isEqualTo(Theming.AvatarSetCounsellorsEnum.INITIALS);
+  }
+
+  @Test
+  void updateTenant_Should_keepAStoredGreyWarmth_When_theAdminLeavesItOut() {
+    tenantEntity.setThemingGreyWarmth(4);
+    sanitizedTenantDTO.setTheming(new Theming().primaryColor("#111111"));
+    givenAnUpdateOf(tenantEntity);
+    var seenByLockCheck = new java.util.concurrent.atomic.AtomicReference<Integer>(-99);
+    doAnswer(
+            invocation -> {
+              seenByLockCheck.set(
+                  invocation.<MultilingualTenantDTO>getArgument(0).getTheming().getGreyWarmth());
+              return null;
+            })
+        .when(tenantFacadeAuthorisationService)
+        .assertUserHasSufficientPermissionsToChangeAttributes(sanitizedTenantDTO, tenantEntity);
+
+    tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
+
+    assertThat(seenByLockCheck.get()).isNull();
+    assertThat(sanitizedTenantDTO.getTheming().getGreyWarmth()).isEqualTo(4);
+  }
+
+  @Test
+  void updateTenant_Should_clearAStoredGreyWarmth_When_thePlatformValueIsSent() {
+    tenantEntity.setThemingGreyWarmth(4);
+    sanitizedTenantDTO.setTheming(new Theming().greyWarmth(6));
+    givenAnUpdateOf(tenantEntity);
+    when(translationService.getCurrentLanguageContext()).thenReturn(DE);
+    var platformData = tenantDataWithTheming(new Theming().greyWarmth(6));
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.of(platformData));
+    var seenByLockCheck = new java.util.concurrent.atomic.AtomicReference<Integer>(-99);
+    doAnswer(
+            invocation -> {
+              seenByLockCheck.set(
+                  invocation.<MultilingualTenantDTO>getArgument(0).getTheming().getGreyWarmth());
+              return null;
+            })
+        .when(tenantFacadeAuthorisationService)
+        .assertUserHasSufficientPermissionsToChangeAttributes(sanitizedTenantDTO, tenantEntity);
+
+    tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
+
+    // The lock check sees the reset as a change (6 vs stored 4); the stored value becomes null.
+    assertThat(seenByLockCheck.get()).isEqualTo(6);
+    assertThat(sanitizedTenantDTO.getTheming().getGreyWarmth()).isNull();
   }
 
   @Test

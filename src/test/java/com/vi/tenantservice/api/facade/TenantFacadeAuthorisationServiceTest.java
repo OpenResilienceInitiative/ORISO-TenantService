@@ -1086,6 +1086,39 @@ class TenantFacadeAuthorisationServiceTest {
   }
 
   @Test
+  void restrictedAdministratorCanSaveWhenTheAdminLeavesAStoredGreyWarmthOut() {
+    // The current Admin never sends greyWarmth: leaving it out keeps the stored value, no change.
+    givenSingleTenantAdmin();
+    givenResolvedAppearancePolicy(false);
+    when(consultingTypeService.getConsultingTypesByTenantId((int) ID))
+        .thenReturn(new FullConsultingTypeResponseDTO().languageFormal(false));
+    var stored = storedTenant();
+    stored.setThemingGreyWarmth(4);
+    var echoed =
+        wholeObject()
+            .theming(new Theming().loginEffect(Theming.LoginEffectEnum.NONE))
+            .settings(
+                new Settings()
+                    .activeLanguages(List.of("de"))
+                    .extendedSettings(new ConsultingTypePatchDTO().languageFormal(false)));
+
+    assertAccepted(echoed, stored);
+  }
+
+  @Test
+  void restrictedAdministratorCannotChangeTheGreyWarmth() {
+    givenSingleTenantAdmin();
+    givenResolvedAppearancePolicy(false);
+    var stored = storedTenant();
+    stored.setThemingGreyWarmth(4);
+
+    assertRefusedAsAppearance(
+        wholeObject()
+            .theming(new Theming().loginEffect(Theming.LoginEffectEnum.NONE).greyWarmth(-2)),
+        stored);
+  }
+
+  @Test
   void restrictedAdministratorCanSaveWhenAStoredAvatarSetIsUnknown() {
     // review: an unknown stored name reads as unset, so leaving it out is no change
     givenSingleTenantAdmin();

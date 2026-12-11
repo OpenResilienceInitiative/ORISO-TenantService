@@ -143,7 +143,10 @@ final class AppearanceLockedFields {
         existing.getThemingSecondaryColor());
     differs(changed, "theming.accent", theming.getAccent(), existing.getThemingAccent());
     differs(changed, "theming.signal", theming.getSignal(), existing.getThemingSignal());
-    if (!Objects.equals(theming.getGreyWarmth(), existing.getThemingGreyWarmth())) {
+    // Null or absent keeps the stored grey warmth (the current Admin never sends it), so only a
+    // submitted value can be a change; a reset sends the platform value, which is compared here.
+    if (theming.getGreyWarmth() != null
+        && !Objects.equals(theming.getGreyWarmth(), existing.getThemingGreyWarmth())) {
       changed.add("theming.greyWarmth");
     }
     differs(

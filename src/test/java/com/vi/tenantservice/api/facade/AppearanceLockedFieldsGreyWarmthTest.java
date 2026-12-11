@@ -21,10 +21,22 @@ class AppearanceLockedFieldsGreyWarmthTest {
   }
 
   @Test
-  void changed_should_listAClearedGreyWarmth() {
+  void changed_should_notListAnOmittedGreyWarmthBecauseNullKeepsTheStoredValue() {
+    // The current Admin never sends greyWarmth; its saves must not count as a change.
     var existing = new TenantEntity();
     existing.setThemingGreyWarmth(3);
     var submitted = new MultilingualTenantDTO().theming(new Theming());
+
+    assertThat(AppearanceLockedFields.changed(submitted, existing, () -> null))
+        .doesNotContain("theming.greyWarmth");
+  }
+
+  @Test
+  void changed_should_listAResetToThePlatformValueAsAChange() {
+    // Resetting sends the platform's effective value; the lock sees it before it becomes null.
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(3);
+    var submitted = new MultilingualTenantDTO().theming(new Theming().greyWarmth(6));
 
     assertThat(AppearanceLockedFields.changed(submitted, existing, () -> null))
         .contains("theming.greyWarmth");
