@@ -1,7 +1,9 @@
 package com.vi.tenantservice.api.config;
 
+import io.micrometer.observation.ObservationRegistry;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -22,15 +24,23 @@ public class RestTemplateConfig {
    * do exercise PATCH — e.g. {@code ConsultingTypeService#patchConsultingType}. The JDK's {@link
    * HttpClient} supports PATCH natively and does not require an extra HTTP-client dependency.
    *
+   * <p>The template is built by hand, so Spring Boot's RestTemplate observation customizer never
+   * reaches it. It gets the application's {@link ObservationRegistry} here instead: each outbound
+   * call then becomes a client span and carries {@code traceparent}, so a trace that crosses
+   * TenantService into UserService or ConsultingTypeService stays one trace in SigNoz.
+   *
+   * @param observationRegistry the application's registry; absent in slim test contexts
    * @return {@link RestTemplate}
    */
   @Bean
-  public RestTemplate restTemplate() {
+  public RestTemplate restTemplate(ObjectProvider<ObservationRegistry> observationRegistry) {
     HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
     factory.setReadTimeout(Duration.ofSeconds(8));
     RestTemplate restTemplate = new RestTemplate(factory);
     restTemplate.setErrorHandler(new CustomResponseErrorHandler());
+    restTemplate.setObservationRegistry(
+        observationRegistry.getIfAvailable(() -> ObservationRegistry.NOOP));
     return restTemplate;
   }
 }
