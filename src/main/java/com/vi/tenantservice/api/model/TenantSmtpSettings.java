@@ -11,8 +11,9 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @NoArgsConstructor
 // The retired emailThemeColor (ORISO-Frontend#2926) may still be in stored JSON or the default
-// settings file; it is read past, never kept.
-@JsonIgnoreProperties(ignoreUnknown = true)
+// settings file; it is read past, never kept. Any other unknown key still fails, so a typo in the
+// default settings file is not silently dropped.
+@JsonIgnoreProperties({"emailThemeColor"})
 public class TenantSmtpSettings {
 
   boolean enabled;
