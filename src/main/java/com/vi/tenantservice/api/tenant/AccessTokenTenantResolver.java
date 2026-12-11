@@ -21,9 +21,8 @@ public class AccessTokenTenantResolver implements TenantResolver {
   }
 
   private Optional<Long> resolveTenantIdFromTokenClaims(HttpServletRequest request) {
-    Map<String, Object> claimMap = getClaimMap(request);
-    log.debug("Found tenantId in claim : " + claimMap.toString());
-    return getUserTenantIdAttribute(claimMap);
+    // Never log the claim map: it holds e-mail, preferred_username and name of the caller.
+    return getUserTenantIdAttribute(getClaimMap(request));
   }
 
   private Optional<Long> getUserTenantIdAttribute(Map<String, Object> claimMap) {
