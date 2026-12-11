@@ -1106,6 +1106,25 @@ class TenantFacadeAuthorisationServiceTest {
   }
 
   @Test
+  void restrictedAdministratorCanReSaveTheStoredGreyWarmth() {
+    givenSingleTenantAdmin();
+    givenResolvedAppearancePolicy(false);
+    when(consultingTypeService.getConsultingTypesByTenantId((int) ID))
+        .thenReturn(new FullConsultingTypeResponseDTO().languageFormal(false));
+    var stored = storedTenant();
+    stored.setThemingGreyWarmth(4);
+    var resaved =
+        wholeObject()
+            .theming(new Theming().loginEffect(Theming.LoginEffectEnum.NONE).greyWarmth(4))
+            .settings(
+                new Settings()
+                    .activeLanguages(List.of("de"))
+                    .extendedSettings(new ConsultingTypePatchDTO().languageFormal(false)));
+
+    assertAccepted(resaved, stored);
+  }
+
+  @Test
   void restrictedAdministratorCannotChangeTheGreyWarmth() {
     givenSingleTenantAdmin();
     givenResolvedAppearancePolicy(false);

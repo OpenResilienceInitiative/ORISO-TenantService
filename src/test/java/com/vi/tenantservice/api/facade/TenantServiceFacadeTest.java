@@ -1343,6 +1343,43 @@ class TenantServiceFacadeTest {
   }
 
   @Test
+  void updateTenant_Should_keepTheOwnGreyWarmth_When_itEqualsTheStoredAndThePlatformValue() {
+    // Stored 4 as its own; the platform later chose 4 too. A re-save of 4 (also by a restricted
+    // admin, for whom the lock sees no change) must not silently turn it into "inherit".
+    tenantEntity.setThemingGreyWarmth(4);
+    sanitizedTenantDTO.setTheming(new Theming().greyWarmth(4));
+    givenAnUpdateOf(tenantEntity);
+    when(translationService.getCurrentLanguageContext()).thenReturn(DE);
+    var platformData = tenantDataWithTheming(new Theming().greyWarmth(4));
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.of(platformData));
+
+    tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
+
+    assertThat(sanitizedTenantDTO.getTheming().getGreyWarmth()).isEqualTo(4);
+  }
+
+  @Test
+  void createTenant_Should_storeAGreyWarmthEqualToThePlatformValueAsTheTraegersOwn() {
+    // On create nothing is stripped: a value equal to the platform value is the Träger's own.
+    sanitizedTenantDTO.setTheming(new Theming().greyWarmth(6));
+    when(tenantInputSanitizer.sanitize(tenantMultilingualDTO)).thenReturn(sanitizedTenantDTO);
+    when(converter.toEntity(sanitizedTenantDTO)).thenReturn(tenantEntity);
+    when(tenantService.create(tenantEntity, null)).thenReturn(tenantEntity);
+    TenantRestrictedData platformData = mock(TenantRestrictedData.class);
+    lenient()
+        .when(converter.toRestrictedTenantDTO(platformData, DE))
+        .thenReturn(new RestrictedTenantDTO().theming(new Theming().greyWarmth(6)));
+    lenient()
+        .when(tenantService.findRestrictedTenantDataById(0L))
+        .thenReturn(Optional.of(platformData));
+
+    tenantServiceFacade.createTenant(tenantMultilingualDTO);
+
+    verify(converter).toEntity(sanitizedTenantDTO);
+    assertThat(sanitizedTenantDTO.getTheming().getGreyWarmth()).isEqualTo(6);
+  }
+
+  @Test
   void updateTenant_Should_keepAnExplicitAvatarSet_And_notRestoreAnUnknownStoredOne() {
     tenantEntity.setThemingAvatarSetAskers("persons");
     tenantEntity.setThemingAvatarSetCounsellors("dinosaurs");

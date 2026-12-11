@@ -127,11 +127,10 @@ public class InheritedBrandingEchoStripper {
 
   /**
    * Grautonwärme on update, after the appearance lock check has seen the submitted value. Null or
-   * absent keeps the stored value: an Admin built before the field never sends it. A value equal to
-   * the effective platform value is the reset to "inherit" and is stored as null, even when the
-   * Träger had its own value (and, as with the colours, even when chosen deliberately). {@code
-   * effectivePlatform} null means there is nothing to inherit from (the technical tenant itself); a
-   * platform without a value offers no reset either.
+   * absent keeps the stored value: an Admin built before the field never sends it. The stored value
+   * re-sent is kept as it is. Any other value equal to the effective platform value is the reset to
+   * "inherit" and is stored as null. {@code effectivePlatform} null means there is nothing to
+   * inherit from (the technical tenant itself); a platform without a value offers no reset either.
    */
   public void resolveGreyWarmth(
       Theming submitted, TenantEntity existing, Theming effectivePlatform) {
@@ -140,6 +139,10 @@ public class InheritedBrandingEchoStripper {
     }
     if (submitted.getGreyWarmth() == null) {
       submitted.setGreyWarmth(existing.getThemingGreyWarmth());
+      return;
+    }
+    if (submitted.getGreyWarmth().equals(existing.getThemingGreyWarmth())) {
+      // Re-saving the stored value is no reset, even if the platform later chose the same value.
       return;
     }
     Integer platformValue = effectivePlatform == null ? null : effectivePlatform.getGreyWarmth();

@@ -232,4 +232,16 @@ class InheritedBrandingEchoStripperTest {
 
     assertThat(existing.getThemingGreyWarmth()).isEqualTo(4);
   }
+
+  @Test
+  void resolveGreyWarmth_shouldKeepTheTenantsOwnValueWhenThePlatformLaterChoseTheSame() {
+    // Stored 4 as its own, the platform later also chose 4: re-saving 4 is no reset.
+    var submitted = new Theming().greyWarmth(4);
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(4);
+
+    stripper.resolveGreyWarmth(submitted, existing, new Theming().greyWarmth(4));
+
+    assertThat(submitted.getGreyWarmth()).isEqualTo(4);
+  }
 }
