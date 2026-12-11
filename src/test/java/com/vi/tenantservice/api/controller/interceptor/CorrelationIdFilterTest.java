@@ -52,9 +52,11 @@ class CorrelationIdFilterTest {
     var request = new MockHttpServletRequest();
     request.addHeader("X-Correlation-ID", "max.mustermann@example.org\nforged=line");
 
-    filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> seen.set(MDC.get("CID")));
+    var response = new MockHttpServletResponse();
+    filter.doFilter(request, response, (req, res) -> seen.set(MDC.get("CID")));
 
     assertThat(seen.get()).doesNotContain("@").doesNotContain("\n").isNotBlank();
+    assertThat(response.getHeader("X-Correlation-ID")).isEqualTo(seen.get());
   }
 
   @Test
