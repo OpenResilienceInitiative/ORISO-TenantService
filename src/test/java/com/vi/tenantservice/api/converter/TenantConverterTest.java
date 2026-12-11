@@ -536,6 +536,33 @@ class TenantConverterTest {
     assertThat(converted.getPermissionPolicies()).isEqualTo(controls.getPermissionPolicies());
   }
 
+  // ORISO-Frontend#2926: the API keeps emailThemeColor as deprecated for source compatibility;
+  // a value an older Admin still sends is neither stored nor returned.
+  @Test
+  void retiredEmailThemeColor_should_beNeitherStoredNorReturned() {
+    MultilingualTenantDTO tenantDTO =
+        new MultilingualTenantTestDataBuilder()
+            .tenantDTO()
+            .withContent()
+            .withTheming()
+            .withLicensing()
+            .withSettings()
+            .build();
+    tenantDTO
+        .getSettings()
+        .smtp(new SmtpConfig().enabled(true).host("smtp.example.org").emailThemeColor("#0f3b8f"));
+
+    TenantEntity entity = tenantConverter.toEntity(tenantDTO);
+
+    assertThat(entity.getSettings()).doesNotContain("emailThemeColor");
+    assertThat(tenantConverter.toDTO(entity, TenantConverter.DE).getSettings().getSmtp())
+        .satisfies(
+            smtp -> {
+              assertThat(smtp.getHost()).isEqualTo("smtp.example.org");
+              assertThat(smtp.getEmailThemeColor()).isNull();
+            });
+  }
+
   @Test
   void toDTO_should_neverExposeSmtpPassword_butReportPasswordSet() {
     // given

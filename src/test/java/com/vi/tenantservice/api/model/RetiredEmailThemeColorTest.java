@@ -40,13 +40,6 @@ class RetiredEmailThemeColorTest {
   }
 
   @Test
-  void theApiSmtpModelHasNoEmailThemeColor() {
-    assertThat(SmtpConfig.class.getDeclaredFields())
-        .extracting("name")
-        .doesNotContain("emailThemeColor");
-  }
-
-  @Test
   void aTypoInTheStoredSmtpBlockStillFails() {
     String json = "{\"smtp\":{\"usernmae\":\"mailer\"}}";
 
