@@ -40,7 +40,7 @@ class RetiredEmailThemeColorTest {
   }
 
   @Test
-  void aTypoInTheStoredSmtpBlockStillFails() {
+  void aTypoInTheDefaultSettingsFileSmtpBlockStillFails() {
     String json = "{\"smtp\":{\"usernmae\":\"mailer\"}}";
 
     org.assertj.core.api.Assertions.assertThatThrownBy(
