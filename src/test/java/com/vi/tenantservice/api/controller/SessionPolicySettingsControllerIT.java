@@ -380,4 +380,32 @@ class SessionPolicySettingsControllerIT {
         .andExpect(jsonPath("$[1].setting").value("staySignedInEnabled"))
         .andExpect(jsonPath("$[2].setting").value("staySignedInMaxDays"));
   }
+
+  @Test
+  void newerSaveIsListedFirstAndEachSaveKeepsFormOrder() throws Exception {
+    var older = java.time.LocalDateTime.of(2026, 12, 1, 9, 0);
+    var newer = java.time.LocalDateTime.of(2026, 12, 2, 9, 0);
+    for (var line :
+        List.of(
+            List.of(older, "asker", "inactivityMinutes"),
+            List.of(older, "asker", "staySignedInEnabled"),
+            List.of(newer, "consultant", "inactivityMinutes"),
+            List.of(newer, "consultant", "staySignedInMaxDays"))) {
+      changeRepository.save(
+          com.vi.tenantservice.api.model.SessionPolicyChangeEntity.builder()
+              .effectiveFrom((java.time.LocalDateTime) line.get(0))
+              .userType((String) line.get(1))
+              .setting((String) line.get(2))
+              .newValue("1")
+              .build());
+    }
+    mvc.perform(get(HISTORY).with(admin(0)))
+        .andExpect(jsonPath("$", hasSize(4)))
+        .andExpect(jsonPath("$[0].userType").value("consultant"))
+        .andExpect(jsonPath("$[0].setting").value("inactivityMinutes"))
+        .andExpect(jsonPath("$[1].setting").value("staySignedInMaxDays"))
+        .andExpect(jsonPath("$[2].userType").value("asker"))
+        .andExpect(jsonPath("$[2].setting").value("inactivityMinutes"))
+        .andExpect(jsonPath("$[3].setting").value("staySignedInEnabled"));
+  }
 }
