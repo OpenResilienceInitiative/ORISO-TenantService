@@ -41,6 +41,11 @@ import org.springframework.dao.OptimisticLockingFailureException;
 class TenantAdminControlsServiceTest {
 
   @Mock private TenantAdminControlsRepository tenantAdminControlsRepository;
+
+  @Mock
+  private com.vi.tenantservice.api.repository.SessionPolicyChangeRepository
+      sessionPolicyChangeRepository;
+
   @Mock private TenantConverter tenantConverter;
   @Mock private TranslationApiKeyEncryptionService translationApiKeyEncryptionService;
 

@@ -1,0 +1,38 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.4.xsd">
+
+  <!--
+    ORISO-TenantService#400: audit log of the platform session policy (inactivity sign-out and
+    "stay signed in" per user type, ORISO-Frontend#1071 D4). Append-only. The values themselves
+    live in tenant_admin_controls.controls (sessionPolicySettings), like the other platform controls.
+  -->
+  <changeSet author="oriso" id="createSessionPolicyChange">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <tableExists tableName="session_policy_change"/>
+      </not>
+    </preConditions>
+    <sqlFile path="db/changelog/changeset/0053_session_policy_change/createSessionPolicyChange.sql" stripComments="true"/>
+    <rollback>
+      <sql>DROP TABLE IF EXISTS session_policy_change;</sql>
+      <sql>DROP SEQUENCE IF EXISTS sequence_session_policy_change;</sql>
+    </rollback>
+  </changeSet>
+
+  <!--
+    The introduction defaults, recorded by the system (no author), so the log shows which value
+    applied from the deploy on. They match the service defaults (30 minutes, off, 30 days). Skipped
+    when the log already has lines.
+  -->
+  <changeSet author="oriso" id="seedSessionPolicyIntroductionDefaults">
+    <preConditions onFail="MARK_RAN">
+      <sqlCheck expectedResult="0">SELECT COUNT(*) FROM session_policy_change</sqlCheck>
+    </preConditions>
+    <sqlFile path="db/changelog/changeset/0053_session_policy_change/seedSessionPolicyIntroductionDefaults.sql" stripComments="true"/>
+    <rollback>
+      <sql>DELETE FROM session_policy_change WHERE changed_by_name IS NULL AND old_value IS NULL;</sql>
+    </rollback>
+  </changeSet>
+</databaseChangeLog>

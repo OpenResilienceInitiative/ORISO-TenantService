@@ -41,6 +41,12 @@ public class TenantAdminControlsSettings {
 
   AccountInactivitySettings accountInactivitySettings;
 
+  /**
+   * Inactivity sign-out and "stay signed in" per user type (ORISO-TenantService#400). Written only
+   * through the session-policy subresource, which also writes the audit log.
+   */
+  SessionPolicySettings sessionPolicySettings;
+
   boolean permissionsPageEnabled;
   TenantAdminAllowedPermissionTogglesSettings allowedPermissionToggles;
 

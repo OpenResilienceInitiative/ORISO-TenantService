@@ -26,6 +26,8 @@ import com.vi.tenantservice.api.model.PlatformDpiaMasterDataDTO;
 import com.vi.tenantservice.api.model.PublicDpaForwardRequestDTO;
 import com.vi.tenantservice.api.model.PublicDpiaMasterDataDTO;
 import com.vi.tenantservice.api.model.RestrictedTenantDTO;
+import com.vi.tenantservice.api.model.SessionPolicyChange;
+import com.vi.tenantservice.api.model.SessionPolicySettings;
 import com.vi.tenantservice.api.model.TenantAdminControls;
 import com.vi.tenantservice.api.model.TenantApprovalDTO;
 import com.vi.tenantservice.api.model.TenantApprovalUpdateDTO;
@@ -380,6 +382,25 @@ public class TenantController implements TenantApi, TenantadminApi {
   public ResponseEntity<AccountInactivitySettings> updateAccountInactivitySettings(
       @Valid AccountInactivitySettings settings) {
     return ResponseEntity.ok(tenantServiceFacade.updateAccountInactivitySettings(settings));
+  }
+
+  @Override
+  @PreAuthorize("hasAuthority('AUTHORIZATION_GET_ALL_TENANTS')")
+  public ResponseEntity<SessionPolicySettings> getSessionPolicySettings() {
+    return ResponseEntity.ok(tenantServiceFacade.getSessionPolicySettings());
+  }
+
+  @Override
+  @PreAuthorize("hasAuthority('AUTHORIZATION_GET_ALL_TENANTS')")
+  public ResponseEntity<SessionPolicySettings> updateSessionPolicySettings(
+      @Valid SessionPolicySettings settings) {
+    return ResponseEntity.ok(tenantServiceFacade.updateSessionPolicySettings(settings));
+  }
+
+  @Override
+  @PreAuthorize("hasAuthority('AUTHORIZATION_GET_ALL_TENANTS')")
+  public ResponseEntity<List<SessionPolicyChange>> getSessionPolicyHistory() {
+    return ResponseEntity.ok(tenantServiceFacade.getSessionPolicyHistory());
   }
 
   @Override

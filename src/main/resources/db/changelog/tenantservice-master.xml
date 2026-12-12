@@ -82,4 +82,5 @@
   <include file="db/changelog/changeset/0050_tenant_delete_date/0050-changeSet.xml"/>
   <include file="db/changelog/changeset/0051_tenant_theming_avatar_sets/0051-changeSet.xml"/>
   <include file="db/changelog/changeset/0052_tenant_platform_approval/0052-changeSet.xml"/>
+  <include file="db/changelog/changeset/0053_session_policy_change/0053-changeSet.xml"/>
 </databaseChangeLog>
