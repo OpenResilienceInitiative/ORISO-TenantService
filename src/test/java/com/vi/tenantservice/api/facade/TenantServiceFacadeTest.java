@@ -1,11 +1,13 @@
 package com.vi.tenantservice.api.facade;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -627,6 +629,31 @@ class TenantServiceFacadeTest {
     assertThat(platform.getTheming().getSignal()).isEqualTo("#b1005e");
     assertThat(platform.getTheming().getSecondaryColor()).isNull();
     assertThat(platform.getTheming().getAssistantName()).isNull();
+  }
+
+  @Test
+  void getPlatformBrandingTenant_Should_inheritTheMainTenantGreyWarmthLikeItsSignalColour() {
+    givenSingleDomainWithMainTenant("app");
+    var main = new Theming().logo("main-logo").signal("#b1005e").greyWarmth(-6);
+    var mainData = tenantDataWithTheming(main);
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.empty());
+    when(tenantService.findRestrictedTenantDataBySubdomain("app"))
+        .thenReturn(Optional.of(mainData));
+
+    Theming platform = tenantServiceFacade.getPlatformBrandingTenant().orElseThrow().getTheming();
+
+    assertThat(platform.getSignal()).isEqualTo("#b1005e");
+    assertThat(platform.getGreyWarmth()).isEqualTo(-6);
+  }
+
+  @Test
+  void updateTenant_Should_refuseAGreyWarmthOutOfRangeBeforeSanitizingOrSaving() {
+    tenantMultilingualDTO.setTheming(new Theming().greyWarmth(13));
+
+    assertThatThrownBy(() -> tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO))
+        .isInstanceOf(TenantBadRequestException.class);
+
+    verify(tenantService, never()).update(any());
   }
 
   @Test
@@ -1267,6 +1294,89 @@ class TenantServiceFacadeTest {
         .isEqualTo(Theming.AvatarSetAskersEnum.PERSONS);
     assertThat(sanitizedTenantDTO.getTheming().getAvatarSetCounsellors())
         .isEqualTo(Theming.AvatarSetCounsellorsEnum.INITIALS);
+  }
+
+  @Test
+  void updateTenant_Should_keepAStoredGreyWarmth_When_theAdminLeavesItOut() {
+    tenantEntity.setThemingGreyWarmth(4);
+    sanitizedTenantDTO.setTheming(new Theming().primaryColor("#111111"));
+    givenAnUpdateOf(tenantEntity);
+    var seenByLockCheck = new java.util.concurrent.atomic.AtomicReference<Integer>(-99);
+    doAnswer(
+            invocation -> {
+              seenByLockCheck.set(
+                  invocation.<MultilingualTenantDTO>getArgument(0).getTheming().getGreyWarmth());
+              return null;
+            })
+        .when(tenantFacadeAuthorisationService)
+        .assertUserHasSufficientPermissionsToChangeAttributes(sanitizedTenantDTO, tenantEntity);
+
+    tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
+
+    assertThat(seenByLockCheck.get()).isNull();
+    assertThat(sanitizedTenantDTO.getTheming().getGreyWarmth()).isEqualTo(4);
+  }
+
+  @Test
+  void updateTenant_Should_clearAStoredGreyWarmth_When_thePlatformValueIsSent() {
+    tenantEntity.setThemingGreyWarmth(4);
+    sanitizedTenantDTO.setTheming(new Theming().greyWarmth(6));
+    givenAnUpdateOf(tenantEntity);
+    when(translationService.getCurrentLanguageContext()).thenReturn(DE);
+    var platformData = tenantDataWithTheming(new Theming().greyWarmth(6));
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.of(platformData));
+    var seenByLockCheck = new java.util.concurrent.atomic.AtomicReference<Integer>(-99);
+    doAnswer(
+            invocation -> {
+              seenByLockCheck.set(
+                  invocation.<MultilingualTenantDTO>getArgument(0).getTheming().getGreyWarmth());
+              return null;
+            })
+        .when(tenantFacadeAuthorisationService)
+        .assertUserHasSufficientPermissionsToChangeAttributes(sanitizedTenantDTO, tenantEntity);
+
+    tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
+
+    // The lock check sees the reset as a change (6 vs stored 4); the stored value becomes null.
+    assertThat(seenByLockCheck.get()).isEqualTo(6);
+    assertThat(sanitizedTenantDTO.getTheming().getGreyWarmth()).isNull();
+  }
+
+  @Test
+  void updateTenant_Should_keepTheOwnGreyWarmth_When_itEqualsTheStoredAndThePlatformValue() {
+    // Stored 4 as its own; the platform later chose 4 too. A re-save of 4 (also by a restricted
+    // admin, for whom the lock sees no change) must not silently turn it into "inherit".
+    tenantEntity.setThemingGreyWarmth(4);
+    sanitizedTenantDTO.setTheming(new Theming().greyWarmth(4));
+    givenAnUpdateOf(tenantEntity);
+    when(translationService.getCurrentLanguageContext()).thenReturn(DE);
+    var platformData = tenantDataWithTheming(new Theming().greyWarmth(4));
+    when(tenantService.findRestrictedTenantDataById(0L)).thenReturn(Optional.of(platformData));
+
+    tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
+
+    assertThat(sanitizedTenantDTO.getTheming().getGreyWarmth()).isEqualTo(4);
+  }
+
+  @Test
+  void createTenant_Should_storeAGreyWarmthEqualToThePlatformValueAsTheTraegersOwn() {
+    // On create nothing is stripped: a value equal to the platform value is the Träger's own.
+    sanitizedTenantDTO.setTheming(new Theming().greyWarmth(6));
+    when(tenantInputSanitizer.sanitize(tenantMultilingualDTO)).thenReturn(sanitizedTenantDTO);
+    when(converter.toEntity(sanitizedTenantDTO)).thenReturn(tenantEntity);
+    when(tenantService.create(tenantEntity, null)).thenReturn(tenantEntity);
+    TenantRestrictedData platformData = mock(TenantRestrictedData.class);
+    lenient()
+        .when(converter.toRestrictedTenantDTO(platformData, DE))
+        .thenReturn(new RestrictedTenantDTO().theming(new Theming().greyWarmth(6)));
+    lenient()
+        .when(tenantService.findRestrictedTenantDataById(0L))
+        .thenReturn(Optional.of(platformData));
+
+    tenantServiceFacade.createTenant(tenantMultilingualDTO);
+
+    verify(converter).toEntity(sanitizedTenantDTO);
+    assertThat(sanitizedTenantDTO.getTheming().getGreyWarmth()).isEqualTo(6);
   }
 
   @Test

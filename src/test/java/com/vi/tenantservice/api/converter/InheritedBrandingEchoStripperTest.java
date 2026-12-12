@@ -136,4 +136,112 @@ class InheritedBrandingEchoStripperTest {
 
     assertThat(submitted.getAvatarSetAskers()).isNull();
   }
+
+  @Test
+  void strip_shouldNotMaterializeAnInheritedGreyWarmthOnAnUnchangedTenantSave() {
+    var submitted = new Theming().greyWarmth(4);
+    var platform = new TenantEntity();
+    platform.setThemingGreyWarmth(4);
+
+    stripper.strip(submitted, new TenantEntity(), platform);
+
+    assertThat(submitted.getGreyWarmth()).isNull();
+  }
+
+  @Test
+  void strip_shouldKeepAGreyWarmthTheTenantChoseItselfOrThatDiffers() {
+    var platform = new TenantEntity();
+    platform.setThemingGreyWarmth(4);
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(4);
+    var ownChoice = new Theming().greyWarmth(4);
+    var different = new Theming().greyWarmth(-3);
+
+    stripper.strip(ownChoice, existing, platform);
+    stripper.strip(different, new TenantEntity(), platform);
+
+    assertThat(ownChoice.getGreyWarmth()).isEqualTo(4);
+    assertThat(different.getGreyWarmth()).isEqualTo(-3);
+  }
+
+  @Test
+  void stripInheritedColours_shouldClearAGreyWarmthEchoedFromTheMainTenant() {
+    var submitted = new Theming().greyWarmth(-5).signal("#b1005e");
+    var effectivePlatform = new Theming().greyWarmth(-5).signal("#b1005e");
+
+    stripper.stripInheritedColours(submitted, new TenantEntity(), effectivePlatform);
+
+    assertThat(submitted.getGreyWarmth()).isNull();
+    assertThat(submitted.getSignal()).isNull();
+  }
+
+  @Test
+  void resolveGreyWarmth_shouldKeepTheStoredValueWhenTheSubmissionLeavesItOut() {
+    var submitted = new Theming();
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(4);
+
+    stripper.resolveGreyWarmth(submitted, existing, new Theming().greyWarmth(6));
+
+    assertThat(submitted.getGreyWarmth()).isEqualTo(4);
+  }
+
+  @Test
+  void resolveGreyWarmth_shouldClearAStoredValueWhenThePlatformValueIsSent() {
+    // Reset to "inherit": the Admin sends the platform's effective value.
+    var submitted = new Theming().greyWarmth(6);
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(4);
+
+    stripper.resolveGreyWarmth(submitted, existing, new Theming().greyWarmth(6));
+
+    assertThat(submitted.getGreyWarmth()).isNull();
+  }
+
+  @Test
+  void resolveGreyWarmth_shouldKeepAValueThatDiffersFromThePlatform() {
+    var submitted = new Theming().greyWarmth(0);
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(4);
+
+    stripper.resolveGreyWarmth(submitted, existing, new Theming().greyWarmth(6));
+
+    assertThat(submitted.getGreyWarmth()).isZero();
+  }
+
+  @Test
+  void resolveGreyWarmth_shouldNotResetWhenThePlatformHasNoValue() {
+    var neutral = new Theming().greyWarmth(0);
+    var omitted = new Theming();
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(4);
+
+    stripper.resolveGreyWarmth(neutral, existing, new Theming());
+    stripper.resolveGreyWarmth(omitted, existing, null);
+
+    assertThat(neutral.getGreyWarmth()).isZero();
+    assertThat(omitted.getGreyWarmth()).isEqualTo(4);
+  }
+
+  @Test
+  void resolveGreyWarmth_shouldIgnoreAMissingTheming() {
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(4);
+
+    stripper.resolveGreyWarmth(null, existing, new Theming().greyWarmth(6));
+
+    assertThat(existing.getThemingGreyWarmth()).isEqualTo(4);
+  }
+
+  @Test
+  void resolveGreyWarmth_shouldKeepTheTenantsOwnValueWhenThePlatformLaterChoseTheSame() {
+    // Stored 4 as its own, the platform later also chose 4: re-saving 4 is no reset.
+    var submitted = new Theming().greyWarmth(4);
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(4);
+
+    stripper.resolveGreyWarmth(submitted, existing, new Theming().greyWarmth(4));
+
+    assertThat(submitted.getGreyWarmth()).isEqualTo(4);
+  }
 }

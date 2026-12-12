@@ -70,6 +70,7 @@ import com.vi.tenantservice.api.service.search.TenantSearchText;
 import com.vi.tenantservice.api.tenant.SubdomainExtractor;
 import com.vi.tenantservice.api.tenant.TenantResolverService;
 import com.vi.tenantservice.api.validation.ErstantwortPublication;
+import com.vi.tenantservice.api.validation.GreyWarmthValidator;
 import com.vi.tenantservice.api.validation.SubdomainValidator;
 import com.vi.tenantservice.api.validation.TenantInputSanitizer;
 import com.vi.tenantservice.config.security.AuthorisationService;
@@ -621,6 +622,7 @@ public class TenantServiceFacade {
     validateContent(tenantDTO, isoCountries);
     validateSettings(tenantDTO.getSettings());
     AssistantIdentityValidator.validate(tenantDTO.getTheming());
+    GreyWarmthValidator.validate(tenantDTO.getTheming());
   }
 
   private void validateSettings(Settings settings) {
@@ -782,6 +784,7 @@ public class TenantServiceFacade {
         sanitizedTenantDTO.getSubdomain(), existingTenantEntity.getSubdomain());
     // Before the permission check: branding the form merely echoed from the platform is no change.
     // Only a submitted theme can echo platform branding; metadata-only updates never read tenant 0.
+    Theming effectivePlatformTheming = null;
     if (existingTenantEntity.getId() != TECHNICAL_TENANT_ID
         && sanitizedTenantDTO.getTheming() != null) {
       tenantService
@@ -790,10 +793,9 @@ public class TenantServiceFacade {
               platform ->
                   inheritedBrandingEchoStripper.strip(
                       sanitizedTenantDTO.getTheming(), existingTenantEntity, platform));
+      effectivePlatformTheming = getPlatformTheming(translationService.getCurrentLanguageContext());
       inheritedBrandingEchoStripper.stripInheritedColours(
-          sanitizedTenantDTO.getTheming(),
-          existingTenantEntity,
-          getPlatformTheming(translationService.getCurrentLanguageContext()));
+          sanitizedTenantDTO.getTheming(), existingTenantEntity, effectivePlatformTheming);
     }
     // ORISO-Admin#1527: on every update path, an avatar set the client left out keeps its stored
     // value (an older Admin never sends them). After the echo stripping, so an inherited echo
@@ -801,6 +803,10 @@ public class TenantServiceFacade {
     AvatarSetFields.keepOmitted(sanitizedTenantDTO.getTheming(), existingTenantEntity);
     tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
         sanitizedTenantDTO, existingTenantEntity);
+    // Grautonwärme: after the permission check, which must see a reset (the platform value) as a
+    // change; null/absent keeps the stored value, the platform value becomes null ("inherit").
+    inheritedBrandingEchoStripper.resolveGreyWarmth(
+        sanitizedTenantDTO.getTheming(), existingTenantEntity, effectivePlatformTheming);
     settingsTelemetry.recordSave();
     tenantFacadeDependentSettingsOverrideService.overrideDependentSettingsOnUpdate(
         sanitizedTenantDTO, existingTenantEntity);
@@ -1501,6 +1507,8 @@ public class TenantServiceFacade {
     return platform;
   }
 
+  // The grey warmth is deliberately not required here: null is its normal "default palette" state,
+  // so requiring it would send every lookup to the main tenant.
   private static boolean hasAllImagesAndColours(Theming theming) {
     return !isBlank(theming.getLogo())
         && !isBlank(theming.getAssociationLogo())
@@ -1511,9 +1519,10 @@ public class TenantServiceFacade {
   }
 
   /**
-   * The images and brand colours of the main tenant (primary, accent, signal), never its secondary
-   * colour, login effect or assistant: these are what Admin → Appearance shows as platform
-   * branding. Best effort -- an unreachable settings service must not break a public tenant lookup.
+   * The images and brand colours of the main tenant (primary, accent, signal, grey warmth), never
+   * its secondary colour, login effect or assistant: these are what Admin → Appearance shows as
+   * platform branding. Best effort -- an unreachable settings service must not break a public
+   * tenant lookup.
    */
   private Theming getMainTenantBranding(String lang) {
     if (!multitenancyWithSingleDomain) {
@@ -1551,7 +1560,8 @@ public class TenantServiceFacade {
                     .favicon(theming.getFavicon())
                     .primaryColor(theming.getPrimaryColor())
                     .accent(theming.getAccent())
-                    .signal(theming.getSignal()))
+                    .signal(theming.getSignal())
+                    .greyWarmth(theming.getGreyWarmth()))
         .orElse(null);
   }
 

@@ -121,6 +121,19 @@ class TenantInputSanitizerTest {
     assertThat(sanitized.getTheming().getSignal()).isEqualTo("#E53935");
   }
 
+  @Test
+  void sanitize_Should_keepTheGreyWarmthAndANullThatClearsIt() {
+    MultilingualTenantDTO warm = tenantWithSeeds("#8B1A2B", "#FFFFFF", "#FFB3C7", "#E53935");
+    warm.getTheming().setGreyWarmth(-12);
+    MultilingualTenantDTO unset = tenantWithSeeds("#8B1A2B", "#FFFFFF", "#FFB3C7", "#E53935");
+    unset.getTheming().setGreyWarmth(null);
+
+    var sanitizer = new TenantInputSanitizer(new InputSanitizer());
+
+    assertThat(sanitizer.sanitize(warm).getTheming().getGreyWarmth()).isEqualTo(-12);
+    assertThat(sanitizer.sanitize(unset).getTheming().getGreyWarmth()).isNull();
+  }
+
   private static MultilingualTenantDTO tenantWithSeeds(
       String primary, String secondary, String accent, String signal) {
     EasyRandom generator = new EasyRandom();

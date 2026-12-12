@@ -29,6 +29,7 @@ public class TenantDataView implements TenantData {
   private final String themingLoginEffect;
   private final String themingAvatarSetAskers;
   private final String themingAvatarSetCounsellors;
+  private final Integer themingGreyWarmth;
   private final String contentImpressum;
   private final String contentClaim;
   private final String contentPrivacy;

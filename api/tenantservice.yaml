@@ -2725,6 +2725,30 @@ components:
             Optional signal/attention colour of the tenant seed set (errors, warnings,
             destructive actions). Persisted so nothing the Admin panel submits is silently
             dropped; may be null when the tenant has never configured one.
+        greyWarmth:
+          type: integer
+          format: int32
+          minimum: -12
+          maximum: 12
+          nullable: true
+          example: 4
+          description: >-
+            Grautonwärme (ORISO-Frontend#2926 decision C, ORISO-Admin#1374). Tints the grey
+            surfaces warm (positive, towards red/orange) or cool (negative, towards blue), from
+            -12 to +12; 0 is a deliberate neutral choice. Null means not set: the tenant follows
+            the platform tenant (in the public, effective theming the platform value is already
+            filled in), and null on the platform too keeps the default palette exactly as before.
+            On update (Träger): null or absent keeps the stored value (Admin builds that do not
+            know the field never send it), so it neither clears the value nor counts as an
+            appearance change. Re-sending the stored value keeps it as the Träger's own. Any
+            other value equal to the platform's effective value (as read from the platform's
+            public tenant) resets the Träger to "inherit" and is stored as null; this also
+            applies when an administrator chose that value deliberately. A Träger whose own
+            value equals the platform value cannot reset that way. While the platform has no
+            value there is no reset; 0 is the neutral choice. On create, the value is stored as
+            sent, including one equal to the platform value. Known limit: the platform tenant
+            (id 0) cannot clear its own value back to null once set. A value outside -12..12 is
+            refused with 400.
         avatarSetAskers:
           type: string
           enum: [animals, geometry, persons]

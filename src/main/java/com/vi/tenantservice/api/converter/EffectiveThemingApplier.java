@@ -31,6 +31,8 @@ public class EffectiveThemingApplier {
     inherit(tenant, platform, Theming::getAvatarSetAskers, Theming::setAvatarSetAskers);
     inherit(tenant, platform, Theming::getAvatarSetCounsellors, Theming::setAvatarSetCounsellors);
     inheritString(tenant, platform, Theming::getSignal, Theming::setSignal);
+    // Only null inherits: 0 is a Träger's deliberate neutral choice, not a missing value.
+    inherit(tenant, platform, Theming::getGreyWarmth, Theming::setGreyWarmth);
   }
 
   private static void inheritString(
