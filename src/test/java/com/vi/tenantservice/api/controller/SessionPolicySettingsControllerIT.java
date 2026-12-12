@@ -18,6 +18,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.vi.tenantservice.TenantServiceApplication;
 import com.vi.tenantservice.api.config.apiclient.ApplicationSettingsApiControllerFactory;
 import com.vi.tenantservice.api.config.apiclient.ConsultingTypeServiceApiControllerFactory;
+import com.vi.tenantservice.api.model.TenantAdminControlsEntity;
 import com.vi.tenantservice.api.repository.SessionPolicyChangeRepository;
 import com.vi.tenantservice.api.repository.TenantAdminControlsRepository;
 import com.vi.tenantservice.api.service.consultingtype.ApplicationSettingsService;
@@ -25,12 +26,14 @@ import com.vi.tenantservice.api.service.consultingtype.ConsultingTypeService;
 import com.vi.tenantservice.api.service.consultingtype.UserAdminService;
 import com.vi.tenantservice.api.service.httpheader.SecurityHeaderSupplier;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
@@ -407,5 +410,83 @@ class SessionPolicySettingsControllerIT {
         .andExpect(jsonPath("$[2].userType").value("asker"))
         .andExpect(jsonPath("$[2].setting").value("inactivityMinutes"))
         .andExpect(jsonPath("$[3].setting").value("staySignedInEnabled"));
+  }
+
+  private void storeControls(String sessionPolicyJson) {
+    var entity = new TenantAdminControlsEntity();
+    entity.setControls(
+        "{\"permissionsPageEnabled\":true,\"sessionPolicySettings\":" + sessionPolicyJson + "}");
+    entity.setUpdateDate(LocalDateTime.now());
+    repository.saveAndFlush(entity);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"asker\":{\"inactivityMinutes\":2147483648,\"staySignedInEnabled\":true},\"revision\":-1}",
+        "{\"asker\":{\"inactivityMinutes\":\"sixty\",\"staySignedInMaxDays\":[1],\"staySignedInEnabled\":true},\"revision\":9223372036854775807}",
+        "{\"asker\":\"broken\",\"revision\":\"x\"}",
+        "[1,2]"
+      })
+  void unreadableStoredValuesFallBackToDefaultsAndTheAdminCanStillSave(String stored)
+      throws Exception {
+    storeControls(stored);
+    boolean siblingKept = stored.contains("\"staySignedInEnabled\":true");
+
+    mvc.perform(get("/tenant/public/id/1"))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath("$.settings.tenantAdminControls.sessionPolicySettings.asker.inactivityMinutes")
+                .value(30));
+    mvc.perform(get(URL).with(admin(0)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.asker.inactivityMinutes").value(30))
+        .andExpect(jsonPath("$.asker.staySignedInEnabled").value(siblingKept))
+        .andExpect(jsonPath("$.asker.staySignedInMaxDays").value(30))
+        .andExpect(jsonPath("$.consultant.inactivityMinutes").value(30))
+        .andExpect(jsonPath("$.revision").value(0));
+    mvc.perform(put(URL).with(admin(0)).contentType(APPLICATION_JSON).content(CHANGED))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.revision").value(1));
+    mvc.perform(get(URL).with(admin(0))).andExpect(jsonPath("$.asker.inactivityMinutes").value(60));
+  }
+
+  @Test
+  void otherControlsSavesKeepTheStoredSessionPolicyUntouched() throws Exception {
+    String stored =
+        "{\"asker\":{\"inactivityMinutes\":60,\"staySignedInEnabled\":true,\"staySignedInMaxDays\":[90],\"warningMinutes\":5},\"revision\":3}";
+    storeControls(stored);
+
+    mvc.perform(
+            put("/tenantadmin/controls")
+                .with(admin(0))
+                .contentType(APPLICATION_JSON)
+                .content("{\"permissionsPageEnabled\":false}"))
+        .andExpect(status().isOk());
+    mvc.perform(
+            put("/tenantadmin/controls/account-inactivity")
+                .with(admin(0))
+                .contentType(APPLICATION_JSON)
+                .content(
+                    "{\"askerMonths\":12,\"consultantMonths\":24,\"otherMonths\":24,\"revision\":0}"))
+        .andExpect(status().isOk());
+
+    var saved =
+        new ObjectMapper().readTree(repository.findTopByOrderByIdAsc().orElseThrow().getControls());
+    assertThat(saved.get("sessionPolicySettings")).isEqualTo(new ObjectMapper().readTree(stored));
+    mvc.perform(get(HISTORY).with(admin(0))).andExpect(jsonPath("$", hasSize(0)));
+  }
+
+  @Test
+  void otherControlsSavesDoNotWriteDefaultsWhenNoSessionPolicyWasStored() throws Exception {
+    mvc.perform(
+            put("/tenantadmin/controls")
+                .with(admin(0))
+                .contentType(APPLICATION_JSON)
+                .content("{\"permissionsPageEnabled\":false}"))
+        .andExpect(status().isOk());
+    var saved =
+        new ObjectMapper().readTree(repository.findTopByOrderByIdAsc().orElseThrow().getControls());
+    assertThat(saved.has("sessionPolicySettings")).isFalse();
   }
 }

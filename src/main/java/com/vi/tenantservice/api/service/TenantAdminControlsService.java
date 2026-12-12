@@ -204,7 +204,8 @@ public class TenantAdminControlsService {
             copy(request.getConsultant()),
             Math.addExact(current.getRevision(), 1L));
     settings.setSessionPolicySettings(updated);
-    saveControlsSettings(settings, existing.orElseGet(TenantAdminControlsEntity::new));
+    saveControlsSettings(
+        settings, existing.orElseGet(TenantAdminControlsEntity::new), WRITES_SESSION_POLICY);
     changes.forEach(
         change -> {
           // Never let an admin's change read as a system line (null name) in the log.
@@ -500,7 +501,23 @@ public class TenantAdminControlsService {
    */
   private void saveControlsSettings(
       TenantAdminControlsSettings controlsSettings, TenantAdminControlsEntity entity) {
-    entity.setControls(mergeIntoStoredControls(entity.getControls(), controlsSettings));
+    saveControlsSettings(controlsSettings, entity, !WRITES_SESSION_POLICY);
+  }
+
+  private static final boolean WRITES_SESSION_POLICY = true;
+
+  /**
+   * @param writesSessionPolicy only the session-policy save writes {@code sessionPolicySettings},
+   *     so every change reaches its audit log (ORISO-TenantService#400). Every other save keeps the
+   *     stored subtree byte for byte, including values this build could not read and served as
+   *     defaults, and never writes the defaults where nothing was stored.
+   */
+  private void saveControlsSettings(
+      TenantAdminControlsSettings controlsSettings,
+      TenantAdminControlsEntity entity,
+      boolean writesSessionPolicy) {
+    entity.setControls(
+        mergeIntoStoredControls(entity.getControls(), controlsSettings, writesSessionPolicy));
     entity.setUpdateDate(LocalDateTime.now(ZoneOffset.UTC));
     try {
       tenantAdminControlsRepository.saveAndFlush(entity);
@@ -510,9 +527,19 @@ public class TenantAdminControlsService {
   }
 
   private String mergeIntoStoredControls(
-      String storedControlsJson, TenantAdminControlsSettings controlsSettings) {
+      String storedControlsJson,
+      TenantAdminControlsSettings controlsSettings,
+      boolean writesSessionPolicy) {
     ObjectNode controls = readControlsTree(storedControlsJson);
+    JsonNode storedSessionPolicy = controls.get(SESSION_POLICY_KEY);
     controls.setAll(serializeControlsSettingsToTree(controlsSettings));
+    if (!writesSessionPolicy) {
+      if (storedSessionPolicy == null) {
+        controls.remove(SESSION_POLICY_KEY);
+      } else {
+        controls.set(SESSION_POLICY_KEY, storedSessionPolicy);
+      }
+    }
     return controls.toString();
   }
 
@@ -550,6 +577,7 @@ public class TenantAdminControlsService {
       if (!tree.isObject()) {
         return createDefaultControlsSettings();
       }
+      keepReadableSessionPolicyValues((ObjectNode) tree);
       TenantAdminControlsSettings settings =
           OBJECT_MAPPER.treeToValue(tree, TenantAdminControlsSettings.class);
       // kept raw with exact decimals, like the rest of the stored document (#225, #386)
@@ -561,6 +589,78 @@ public class TenantAdminControlsService {
     } catch (JsonProcessingException exception) {
       throw new RuntimeJsonMappingException(exception.getMessage());
     }
+  }
+
+  private static final String SESSION_POLICY_KEY = "sessionPolicySettings";
+
+  /**
+   * The stored session policy is read leniently, value by value (ORISO-TenantService#400): a value
+   * that does not fit its type (a number beyond {@code int}, a fraction, a string, an array, a
+   * non-object user type) or a revision outside {@code 0 .. Long.MAX_VALUE - 1} is dropped here and
+   * served as its default by {@link SessionPolicyRules#withDefaults}. Binding it as is would fail
+   * the whole controls blob, and with it every public tenant lookup. Deliberately strict: the only
+   * writer is the validated session-policy endpoint, which stores plain integers and booleans, so a
+   * coercible value such as {@code "60"} or {@code 60.0} was never written by this service. Only
+   * the in-memory tree changes; the stored document is rewritten by the next session-policy save.
+   */
+  private static void keepReadableSessionPolicyValues(ObjectNode controls) {
+    JsonNode stored = controls.get(SESSION_POLICY_KEY);
+    if (stored == null || stored.isNull()) {
+      return;
+    }
+    if (!stored.isObject()) {
+      log.warn("Stored session policy is not an object; serving defaults");
+      controls.remove(SESSION_POLICY_KEY);
+      return;
+    }
+    ObjectNode readable = OBJECT_MAPPER.createObjectNode();
+    List<String> dropped = new java.util.ArrayList<>();
+    JsonNode revision = stored.get("revision");
+    if (revision != null && !revision.isNull()) {
+      if (revision.isIntegralNumber()
+          && revision.canConvertToLong()
+          && revision.longValue() >= 0
+          && revision.longValue() < Long.MAX_VALUE) {
+        readable.set("revision", revision);
+      } else {
+        dropped.add("revision");
+      }
+    }
+    for (String userType : List.of(SessionPolicyRules.ASKER, SessionPolicyRules.CONSULTANT)) {
+      JsonNode policy = stored.get(userType);
+      if (policy == null || policy.isNull()) {
+        continue;
+      }
+      if (!policy.isObject()) {
+        dropped.add(userType);
+        continue;
+      }
+      ObjectNode kept = readable.putObject(userType);
+      for (String field :
+          List.of(
+              SessionPolicyRules.INACTIVITY_MINUTES,
+              SessionPolicyRules.STAY_SIGNED_IN_ENABLED,
+              SessionPolicyRules.STAY_SIGNED_IN_MAX_DAYS)) {
+        JsonNode value = policy.get(field);
+        if (value == null || value.isNull()) {
+          continue;
+        }
+        boolean fits =
+            SessionPolicyRules.STAY_SIGNED_IN_ENABLED.equals(field)
+                ? value.isBoolean()
+                : value.isIntegralNumber() && value.canConvertToInt();
+        if (fits) {
+          kept.set(field, value);
+        } else {
+          dropped.add(userType + "." + field);
+        }
+      }
+    }
+    if (!dropped.isEmpty()) {
+      log.warn(
+          "Stored session policy values {} are unreadable; serving defaults for them", dropped);
+    }
+    controls.set(SESSION_POLICY_KEY, readable);
   }
 
   /**
