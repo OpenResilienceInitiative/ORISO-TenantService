@@ -49,6 +49,7 @@ import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -1462,7 +1463,7 @@ class TenantControllerIT {
         .andExpect(jsonPath("$[0].id").value(2));
   }
 
-  @org.junit.jupiter.params.ParameterizedTest
+  @ParameterizedTest
   @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
   void malformedPersistedTypedPolicyFailsClosedWithoutHidingOtherTenants(boolean internal)
       throws Exception {
@@ -2423,6 +2424,35 @@ class TenantControllerIT {
     putTenant1AsTenantAdmin(
             tenant1RequestWith("\"dataProtectionOfficer\":{\"email\":\"datenschutz at caritas\"}"))
         .andExpect(status().isBadRequest());
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "{}|true|false",
+        "{\"featureSystemNotificationEmailsEnabled\":false}|false|false",
+        "{\"featureSystemNotificationEmailsEnabled\":true}|true|true"
+      })
+  void publicMailCapabilityReflectsDeliveryWhileAdminRetainsItsEditingDefault(
+      String stored, boolean deliveryEnabled, boolean editorEnabled) throws Exception {
+    jdbcTemplate.update("UPDATE tenant SET settings = ? WHERE id = 1", stored);
+    var flag = "$.settings.featureSystemNotificationEmailsEnabled";
+    mockMvc
+        .perform(get(EXISTING_PUBLIC_TENANT))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath(flag).value(deliveryEnabled));
+    giveAuthorisationServiceReturnProperAuthoritiesForRole(TENANT_ADMIN);
+    mockMvc
+        .perform(
+            get(EXISTING_TENANT)
+                .with(
+                    authentication(
+                        new AuthenticationMockBuilder()
+                            .withUserRole(TENANT_ADMIN.getValue())
+                            .build())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath(flag).value(editorEnabled));
   }
 
   @Test
