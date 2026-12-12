@@ -4208,7 +4208,11 @@ components:
           example: "notifications@oriso.org"
         emailThemeColor:
           type: string
-          example: "#0f3b8f"
+          deprecated: true
+          description: >-
+            Retired (ORISO-Frontend#2926): ignored on write and never returned. A Träger's mails
+            take their accent from theming.primaryColor. Kept only so existing clients stay
+            source compatible.
 
     MultilingualContent:
       type: object

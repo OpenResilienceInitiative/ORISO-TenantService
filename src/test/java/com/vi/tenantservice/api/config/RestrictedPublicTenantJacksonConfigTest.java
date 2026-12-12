@@ -24,8 +24,7 @@ class RestrictedPublicTenantJacksonConfigTest {
             .secure(false)
             .username(null)
             .password(null)
-            .from("notifications@example.org")
-            .emailThemeColor("#123456"));
+            .from("notifications@example.org"));
 
     ObjectMapper objectMapper = new ObjectMapper();
     objectMapper.registerModule(config.restrictedPublicTenantModule());

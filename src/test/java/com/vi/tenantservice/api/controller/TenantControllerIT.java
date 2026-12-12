@@ -1253,7 +1253,11 @@ class TenantControllerIT {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.settings.smtp.password").doesNotExist())
         .andExpect(jsonPath("$.settings.smtp.passwordSet").doesNotExist())
-        .andExpect(jsonPath("$.settings.smtp.username").doesNotExist());
+        .andExpect(jsonPath("$.settings.smtp.username").doesNotExist())
+        // ORISO-Frontend#2926: the Träger's own mail server stays off the public endpoint.
+        .andExpect(jsonPath("$.settings.smtp.host").doesNotExist())
+        .andExpect(jsonPath("$.settings.smtp.port").doesNotExist())
+        .andExpect(jsonPath("$.settings.smtp.from").doesNotExist());
   }
 
   @Test
