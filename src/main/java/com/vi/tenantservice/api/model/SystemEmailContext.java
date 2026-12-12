@@ -36,9 +36,7 @@ public record SystemEmailContext(
         tenant.getContactEmail(),
         tenant.getContactPhone(),
         new MailSettings(
-            settings == null || settings.getFeatureSystemNotificationEmailsEnabled() == null
-                ? Boolean.TRUE
-                : settings.getFeatureSystemNotificationEmailsEnabled(),
+            notificationEmailsEnabled(settings),
             settings == null || settings.getSmtpMode() == null
                 ? TenantSmtpMode.PLATFORM
                 : settings.getSmtpMode(),
@@ -46,6 +44,11 @@ public record SystemEmailContext(
                 smtp != null && smtp.isEnabled(),
                 smtp == null ? null : smtp.getEmailThemeColor(),
                 configured)));
+  }
+
+  public static boolean notificationEmailsEnabled(TenantSettings settings) {
+    return settings == null
+        || !Boolean.FALSE.equals(settings.getFeatureSystemNotificationEmailsEnabled());
   }
 
   private static boolean notBlank(String value) {

@@ -26,6 +26,7 @@ import com.vi.tenantservice.api.model.PermissionPolicyMode;
 import com.vi.tenantservice.api.model.RestrictedTenantDTO;
 import com.vi.tenantservice.api.model.Settings;
 import com.vi.tenantservice.api.model.SmtpConfig;
+import com.vi.tenantservice.api.model.SystemEmailContext;
 import com.vi.tenantservice.api.model.TenantAdminAllowedPermissionToggles;
 import com.vi.tenantservice.api.model.TenantAdminAllowedPermissionTogglesSettings;
 import com.vi.tenantservice.api.model.TenantAdminControls;
@@ -523,21 +524,25 @@ public class TenantConverter {
   }
 
   private Settings getSettings(TenantRestrictedData tenant) {
+    return getSettings(tenant, false);
+  }
+
+  private Settings getSettings(TenantRestrictedData tenant, boolean publicRead) {
     if (tenant.getSettings() == null) {
       // Topics are always on, even for a tenant without stored settings.
       // Decision:
       // https://github.com/OpenResilienceInitiative/ORISO-Frontend/issues/2926#issuecomment-7620392238
       return new Settings().featureTopicsEnabled(true).topicsInRegistrationEnabled(true);
-    } else {
-      return getSettingsIfNotNull(tenant.getSettings());
     }
-  }
-
-  private Settings getSettingsIfNotNull(String settingsJson) {
     TenantSettings tenantSettings;
     try {
-      tenantSettings = JsonConverter.convertFromJson(settingsJson);
+      tenantSettings = JsonConverter.convertFromJson(tenant.getSettings());
       if (tenantSettings == null) throw new TenantSettingsUnavailableException();
+      if (publicRead) {
+        // The public client needs the dispatch decision before editor defaults fill older rows.
+        tenantSettings.setFeatureSystemNotificationEmailsEnabled(
+            SystemEmailContext.notificationEmailsEnabled(tenantSettings));
+      }
       tenantSettings.applyDefaults();
     } catch (RuntimeJsonMappingException unreadable) {
       throw new TenantSettingsUnavailableException();
@@ -1244,7 +1249,7 @@ public class TenantConverter {
   }
 
   private Settings getRestrictedPublicSettings(TenantRestrictedData tenant) {
-    Settings settings = getSettings(tenant);
+    Settings settings = getSettings(tenant, true);
     settings.setFeatureToolsOICDToken(null);
     settings.setSmtpMode(null);
     settings.setSmtp(toPublicSmtpConfig(settings.getSmtp()));
