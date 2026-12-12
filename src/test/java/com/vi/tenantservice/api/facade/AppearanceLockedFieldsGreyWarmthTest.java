@@ -43,6 +43,17 @@ class AppearanceLockedFieldsGreyWarmthTest {
   }
 
   @Test
+  void changed_should_listAZeroGreyWarmthWhenNothingIsStored() {
+    // 0 is a deliberate neutral choice, not an omission: on an inheriting Träger it is a change.
+    var existing = new TenantEntity();
+    existing.setThemingGreyWarmth(null);
+    var submitted = new MultilingualTenantDTO().theming(new Theming().greyWarmth(0));
+
+    assertThat(AppearanceLockedFields.changed(submitted, existing, () -> null))
+        .contains("theming.greyWarmth");
+  }
+
+  @Test
   void changed_should_notListAnUnchangedGreyWarmth() {
     var existing = new TenantEntity();
     existing.setThemingGreyWarmth(0);
