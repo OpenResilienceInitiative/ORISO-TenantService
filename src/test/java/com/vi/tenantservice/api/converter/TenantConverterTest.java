@@ -403,7 +403,11 @@ class TenantConverterTest {
     assertContentIsProperlyConverted(tenantDTO, restrictedTenantDTO);
     assertThat(restrictedTenantDTO.getContent().getRenderedPrivacy())
         .isEqualTo(getGermanTranslation(tenantDTO.getContent().getPrivacy()));
-    assertThat(restrictedTenantDTO.getSettings()).isEqualTo(new Settings());
+    // topics are the only settings that are on without stored settings.
+    // Decision:
+    // https://github.com/OpenResilienceInitiative/ORISO-Frontend/issues/2926#issuecomment-7620392238
+    assertThat(restrictedTenantDTO.getSettings())
+        .isEqualTo(new Settings().featureTopicsEnabled(true).topicsInRegistrationEnabled(true));
   }
 
   @Test
@@ -799,6 +803,54 @@ class TenantConverterTest {
 
   private static String getGermanTranslation(Map<String, String> translations) {
     return translations.get("de");
+  }
+
+  // Topics and the registration topic filter are always on.
+
+  // Decision:
+  // https://github.com/OpenResilienceInitiative/ORISO-Frontend/issues/2926#issuecomment-7620392238
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{}",
+        "{\"featureTopicsEnabled\":false,\"topicsInRegistrationEnabled\":false}",
+        "{\"featureTopicsEnabled\":null,\"topicsInRegistrationEnabled\":null}"
+      })
+  void everyTenantResponse_should_reportTopicsOn_whateverIsStored(String storedSettings) {
+    TenantEntity entity =
+        TenantEntity.builder().id(1L).name("t").subdomain("t").settings(storedSettings).build();
+
+    assertTopicsOn(tenantConverter.toDTO(entity, "de").getSettings());
+    assertTopicsOn(tenantConverter.toMultilingualDTO(entity).getSettings());
+    assertTopicsOn(tenantConverter.toRestrictedTenantDTO(entity, TenantConverter.DE).getSettings());
+  }
+
+  @Test
+  void everyTenantResponse_should_reportTopicsOn_whenNoSettingsAreStored() {
+    TenantEntity entity = TenantEntity.builder().id(1L).name("t").subdomain("t").build();
+
+    assertTopicsOn(tenantConverter.toDTO(entity, "de").getSettings());
+    assertTopicsOn(tenantConverter.toMultilingualDTO(entity).getSettings());
+    assertTopicsOn(tenantConverter.toRestrictedTenantDTO(entity, TenantConverter.DE).getSettings());
+  }
+
+  @Test
+  void toEntity_should_ignoreAWriteThatSwitchesTopicsOff() {
+    MultilingualTenantDTO tenantDTO =
+        new MultilingualTenantTestDataBuilder().tenantDTO().withSettings().build();
+    tenantDTO.getSettings().featureTopicsEnabled(false).topicsInRegistrationEnabled(false);
+
+    TenantEntity entity = tenantConverter.toEntity(tenantDTO);
+
+    assertThat(entity.getSettings())
+        .contains("\"featureTopicsEnabled\":true")
+        .contains("\"topicsInRegistrationEnabled\":true");
+    assertTopicsOn(tenantConverter.toDTO(entity, "de").getSettings());
+  }
+
+  private static void assertTopicsOn(Settings settings) {
+    assertThat(settings.getFeatureTopicsEnabled()).isTrue();
+    assertThat(settings.getTopicsInRegistrationEnabled()).isTrue();
   }
 
   @Test

@@ -2862,10 +2862,14 @@ components:
           example: "false"
         featureTopicsEnabled:
           type: boolean
-          example: "false"
+          deprecated: true
+          description: "Always true; topics are always on (https://github.com/OpenResilienceInitiative/ORISO-Frontend/issues/2926#issuecomment-7620392238). Writes are ignored."
+          example: "true"
         topicsInRegistrationEnabled:
           type: boolean
-          example: "false"
+          deprecated: true
+          description: "Always true; topics are always on (https://github.com/OpenResilienceInitiative/ORISO-Frontend/issues/2926#issuecomment-7620392238). Writes are ignored."
+          example: "true"
         featureDemographicsEnabled:
           type: boolean
           example: "false"

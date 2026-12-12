@@ -149,9 +149,6 @@ class TenantServiceFacadeTest {
 
   @Mock private com.vi.tenantservice.api.service.TenantDpaService tenantDpaService;
 
-  @Mock
-  private TenantFacadeDependentSettingsOverrideService tenantFacadeDependentSettingsOverrideService;
-
   @Mock private TenantAdminControlsService tenantAdminControlsService;
 
   @Mock private NewTenantPresetService newTenantPresetService;
@@ -864,6 +861,30 @@ class TenantServiceFacadeTest {
         ArgumentCaptor.forClass(com.vi.tenantservice.api.model.TenantSettings.class);
     verify(newTenantPresetService).applyCurrentPlatformPreset(settings.capture());
     assertThat(settings.getValue()).isNotNull();
+  }
+
+  @Test
+  void createTenant_Should_storeTopicsOn_EvenWhenDefaultFileOrPresetSwitchesThemOff() {
+    // Topics are always on:
+    // https://github.com/OpenResilienceInitiative/ORISO-Frontend/issues/2926#issuecomment-7620392238
+    when(tenantInputSanitizer.sanitize(tenantMultilingualDTO)).thenReturn(sanitizedTenantDTO);
+    when(converter.toEntity(tenantMultilingualDTO)).thenReturn(tenantEntity);
+    when(tenantService.create(tenantEntity, null)).thenReturn(tenantEntity);
+    when(tenantService.getDefaultTenantSettings())
+        .thenReturn(
+            com.vi.tenantservice.api.model.TenantSettings.builder()
+                .featureTopicsEnabled(false)
+                .topicsInRegistrationEnabled(false)
+                .build());
+    when(newTenantPresetService.applyCurrentPlatformPreset(any()))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+
+    tenantServiceFacade.createTenant(tenantMultilingualDTO);
+
+    var stored =
+        com.vi.tenantservice.api.util.JsonConverter.convertFromJson(tenantEntity.getSettings());
+    assertThat(stored.getFeatureTopicsEnabled()).isTrue();
+    assertThat(stored.getTopicsInRegistrationEnabled()).isTrue();
   }
 
   @Test
