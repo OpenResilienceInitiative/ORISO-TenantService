@@ -120,6 +120,14 @@ class OpenAiCompatibleChatClientTest {
     wireMock.verify(
         postRequestedFor(urlEqualTo(CHAT_COMPLETIONS))
             .withRequestBody(
+                matchingJsonPath(
+                    "$.messages[0].content",
+                    containing("Copy every double-brace placeholder exactly")))
+            .withRequestBody(
+                matchingJsonPath(
+                    "$.messages[0].content",
+                    containing("Never add, remove or translate placeholders")))
+            .withRequestBody(
                 matchingJsonPath("$.messages[0].content", containing("{{newAdvisor}}")))
             .withRequestBody(matchingJsonPath("$.messages[0].content", containing("{{duration}}")))
             .withRequestBody(matchingJsonPath("$.messages[1].content", equalTo(template))));
