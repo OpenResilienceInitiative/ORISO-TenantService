@@ -299,6 +299,48 @@ class PermissionPolicyRegistryIT {
   }
 
   @Test
+  void anApprovalOnlyLockMasksSilentOverridesWithoutErasingThemOnAnUnrelatedEdit()
+      throws Exception {
+    var rules = CaseHandoverPolicyDefaults.create();
+    var advice = rules.getReasons().get(CaseHandoverPolicyDefaults.ADVICE_NEEDED);
+    advice.getClientConsent().value(CaseHandoverConsentValue.NONE).silent(true).inherited(false);
+    advice.getClientConsentRequired().value(false).inherited(false);
+    advice.getApprovalRoles().value(java.util.Set.of()).inherited(false);
+    advice.getMaxAccessDurationMinutes().value(45).inherited(false);
+    tenantWrites(rules).andExpect(status().isOk());
+
+    var platform = CaseHandoverPolicyDefaults.create();
+    var lock = platform.getReasons().get(CaseHandoverPolicyDefaults.ADVICE_NEEDED);
+    lock.getApprovalRoles().mode(PermissionPolicyMode.ENFORCED);
+    lock.getMaxAccessDurationMinutes().mode(PermissionPolicyMode.ENFORCED);
+    platformWrites(platform).andExpect(status().isOk());
+    var locked =
+        mvc.perform(get(TENANT_1_POLICIES).with(admin(1L)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath(ADVICE + ".clientConsent.value", is("OPT_IN")))
+            .andExpect(jsonPath(ADVICE + ".approvalRoles.value[0]", is("CLIENT")))
+            .andExpect(jsonPath(ADVICE + ".maxAccessDurationMinutes.value", is(180)))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    var echo = new ObjectMapper().readTree(locked).path("caseHandoverPolicies");
+    var template =
+        (ObjectNode)
+            echo.path("reasons")
+                .path(CaseHandoverPolicyDefaults.ADVICE_NEEDED)
+                .path("clientNotificationTemplates");
+    template.put("inherited", false).putObject("value").put("de", "Lokaler Text");
+    tenantWrites(echo).andExpect(status().isOk());
+    platformWrites(CaseHandoverPolicyDefaults.create()).andExpect(status().isOk());
+    mvc.perform(get(TENANT_1_POLICIES).with(admin(1L)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath(ADVICE + ".clientConsent.silent", is(true)))
+        .andExpect(jsonPath(ADVICE + ".approvalRoles.value.length()", is(0)))
+        .andExpect(jsonPath(ADVICE + ".maxAccessDurationMinutes.value", is(45)))
+        .andExpect(jsonPath(ADVICE + ".clientNotificationTemplates.value.de", is("Lokaler Text")));
+  }
+
+  @Test
   void silentRejectsAnyApprovalRoleOnBothLevels() throws Exception {
     var rules = CaseHandoverPolicyDefaults.create();
     var advice = rules.getReasons().get(CaseHandoverPolicyDefaults.ADVICE_NEEDED);

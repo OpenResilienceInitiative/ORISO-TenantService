@@ -791,16 +791,7 @@ public class TenantPermissionPolicyService {
                     resolveReason(platform, merged.get(code)), written);
               }
               var reason = sanitizeReason(code, platform, written);
-              var previous = merged.get(code);
-              // A temporary platform lock masks the local choice, including the CLIENT role.
-              // Echoing the lock when editing a template must not destroy that choice.
-              if (CaseHandoverPolicyRules.effectiveConsent(platform).getMode()
-                  == PermissionPolicyMode.ENFORCED) {
-                reason.setClientConsent(previous == null ? null : previous.getClientConsent());
-                reason.setClientConsentRequired(
-                    previous == null ? null : previous.getClientConsentRequired());
-                reason.setApprovalRoles(previous == null ? null : previous.getApprovalRoles());
-              }
+              preserveMaskedSettings(platform, merged.get(code), reason);
               CaseHandoverPolicyRules.validateSilentApproval(resolveReason(platform, reason));
               if (reason.equals(new CaseHandoverReasonPolicy().code(reason.getCode()))) {
                 merged.remove(code);
@@ -836,6 +827,38 @@ public class TenantPermissionPolicyService {
           }
         });
     return Map.copyOf(writable);
+  }
+
+  // The provider edits a resolved reason. A platform requirement hides the old override
+  // from that response, so a save of another field cannot reproduce it.
+  private void preserveMaskedSettings(
+      CaseHandoverReasonPolicy platform,
+      CaseHandoverReasonPolicy previous,
+      CaseHandoverReasonPolicy next) {
+    var required = PermissionPolicyMode.ENFORCED;
+    if (CaseHandoverPolicyRules.effectiveConsent(platform).getMode() == required
+        || (next.getClientConsent() == null && masksSilentChoice(platform, previous))) {
+      next.setClientConsent(previous == null ? null : previous.getClientConsent());
+      next.setClientConsentRequired(previous == null ? null : previous.getClientConsentRequired());
+      next.setApprovalRoles(previous == null ? null : previous.getApprovalRoles());
+    }
+    if (previous == null) return;
+    if (platform.getMaxAccessDurationMinutes() != null
+        && platform.getMaxAccessDurationMinutes().getMode() == required) {
+      next.setMaxAccessDurationMinutes(previous.getMaxAccessDurationMinutes());
+    }
+    if (platform.getClientNotificationTemplates().getMode() == required) {
+      next.setClientNotificationTemplates(previous.getClientNotificationTemplates());
+    }
+    if (CaseHandoverPolicyRules.effectiveExplanationLevel(platform).getMode() == required) {
+      next.setExplanationLevel(previous.getExplanationLevel());
+    }
+  }
+
+  private boolean masksSilentChoice(
+      CaseHandoverReasonPolicy parent, CaseHandoverReasonPolicy local) {
+    var choice = CaseHandoverPolicyRules.effectiveConsent(local);
+    return choice != null && Boolean.TRUE.equals(choice.getSilent()) && requiresApproval(parent);
   }
 
   private boolean requiresApproval(CaseHandoverReasonPolicy parent) {
@@ -974,9 +997,7 @@ public class TenantPermissionPolicyService {
     var parentConsent = CaseHandoverPolicyRules.effectiveConsent(parent);
     var localConsent = CaseHandoverPolicyRules.effectiveConsent(local);
     // A later platform approval requirement must also mask an older silent override.
-    if (localConsent != null
-        && Boolean.TRUE.equals(localConsent.getSilent())
-        && requiresApproval(parent)) {
+    if (masksSilentChoice(parent, local)) {
       localConsent = null;
     }
     var consent = resolveConsent(parentConsent, localConsent);
