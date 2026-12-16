@@ -11,6 +11,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vi.tenantservice.TenantServiceApplication;
 import com.vi.tenantservice.api.authorisation.RoleAuthorizationAuthorityMapper;
 import com.vi.tenantservice.api.model.ConsultingTypePatchDTO;
@@ -212,17 +213,21 @@ class TenantConsultingSettingsOutcomeIT {
         assertThat(
                 registry.get(PATCH).tag("outcome", outcome.metricOutcome).timer().getId().getTags())
             .hasSize(1);
-        assertThat(measurements)
-            .singleElement()
-            .satisfies(
-                line ->
-                    assertThat(line.substring(line.indexOf(MEASUREMENT_LOG)).stripTrailing())
-                        .matches(
-                            MEASUREMENT_LOG
-                                + requestId.get()
-                                + " outcome="
-                                + outcome.metricOutcome
-                                + " elapsedMs=[0-9]+"));
+        assertThat(measurements).hasSize(1);
+        // A shared Spring test JVM may still have the structured console encoder.
+        // Match the complete telemetry message in either envelope.
+        var line = measurements.getFirst().strip();
+        var message =
+            line.startsWith("{")
+                ? new ObjectMapper().readTree(line).path("log").path("message").asText()
+                : line.substring(line.indexOf(MEASUREMENT_LOG));
+        assertThat(message)
+            .matches(
+                MEASUREMENT_LOG
+                    + requestId.get()
+                    + " outcome="
+                    + outcome.metricOutcome
+                    + " elapsedMs=[0-9]+");
       }
     } finally {
       ctsDatabase.shutdown();
