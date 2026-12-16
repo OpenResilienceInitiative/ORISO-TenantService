@@ -37,19 +37,23 @@ class PermissionPolicyOpenApiContractTest {
                 .toArray(String[]::new));
     assertThat((List<String>) booleanPolicy.get("required")).containsExactly("value", "mode");
     assertThat((List<String>) consentValue.get("enum"))
-        .containsExactly("OPT_IN", "OPT_OUT", "NONE");
+        .containsExactly("OPT_IN", "OPT_OUT", "NONE", "SILENT");
     assertThat((List<String>) consentPolicy.get("required")).containsExactly("value", "mode");
     for (String schemaName :
         List.of(
             "BooleanPermissionPolicy",
             "ConsentPermissionPolicy",
+            "ExplanationLevelPermissionPolicy",
             "IntegerPermissionPolicy",
             "StringListPermissionPolicy",
             "MultilingualTextPermissionPolicy")) {
       var policySchema = (Map<String, Object>) schemas.get(schemaName);
       var properties = (Map<String, Object>) policySchema.get("properties");
       var inherited = (Map<String, Object>) properties.get("inherited");
-      assertThat(inherited).as(schemaName + ".inherited").containsEntry("readOnly", true);
+      assertThat(inherited)
+          .as(schemaName + ".inherited")
+          .containsEntry("type", "boolean")
+          .doesNotContainEntry("readOnly", true);
     }
     assertThat(controlProperties).containsKey("permissionPolicies");
     assertThat(controlProperties).containsKey("caseHandoverPolicies");

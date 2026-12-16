@@ -1,8 +1,10 @@
 package com.vi.tenantservice.api.service;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectWriter;
 import com.vi.tenantservice.api.exception.SettingsUpdateConflictException;
 import com.vi.tenantservice.api.exception.TenantBadRequestException;
 import com.vi.tenantservice.api.exception.TenantSettingsUnavailableException;
@@ -79,6 +81,10 @@ public class TenantPermissionPolicyService {
   private static final Set<String> LEGACY_OWN_VALUE_FIELDS = Set.of("featureTeamDiscussionEnabled");
 
   private final ObjectMapper objectMapper = new ObjectMapper();
+  private static final ObjectWriter HANDOVER_WRITER =
+      new ObjectMapper()
+          .setSerializationInclusion(JsonInclude.Include.NON_NULL)
+          .writerFor(CaseHandoverPolicies.class);
 
   public Map<String, ResolvedPolicyValue<Boolean>> getResolvedPolicies(Long tenantId) {
     TenantAdminControls platform = platformControls.getControls();
@@ -275,7 +281,7 @@ public class TenantPermissionPolicyService {
       CaseSharingPolicies caseSharingOverrides) {
     overrides = withoutRetiredPolicy(overrides);
     overrides.keySet().forEach(this::assertKnownFeature);
-    CaseHandoverPolicyRules.validate(caseHandoverOverrides);
+    CaseHandoverPolicyRules.validateWrite(caseHandoverOverrides);
     TenantAdminControls platform = platformControls.getControls();
     // caseHandoverEnabled follows the mode: with an explicit caseSharing a stale legacy value
     // must not be checked against the platform rule on its own
@@ -290,8 +296,6 @@ public class TenantPermissionPolicyService {
     if (parentCaseHandover == null) {
       parentCaseHandover = CaseHandoverPolicyDefaults.create();
     }
-    CaseHandoverPolicies writableCaseHandoverOverrides =
-        sanitizeCaseHandoverOverrides(parentCaseHandover, caseHandoverOverrides);
     InternalGroupChatPolicies writableInternalGroupChat =
         sanitizeInternalGroupChatOverrides(
             platformInternalGroupChat(platform), internalGroupChatOverrides);
@@ -299,6 +303,11 @@ public class TenantPermissionPolicyService {
         sanitizeCalendarOverrides(platformCalendar(platform), calendarOverrides);
     TenantPermissionPolicyEntity entity =
         repository.findByTenantId(tenantId).orElseGet(TenantPermissionPolicyEntity::new);
+    String writableCaseHandover =
+        caseHandoverOverrides == null
+            ? null
+            : mergeCaseHandover(
+                entity.getCaseHandoverPolicies(), parentCaseHandover, caseHandoverOverrides);
     PolicyValue<CaseSharingMode> parentCaseSharing = platformCaseSharing(platform);
     CaseSharingPolicies requestedCaseSharing =
         caseSharingOverrides != null
@@ -330,7 +339,7 @@ public class TenantPermissionPolicyService {
     }
     entity.setPolicies(serialize(merged));
     if (caseHandoverOverrides != null) {
-      entity.setCaseHandoverPolicies(serializeCaseHandover(writableCaseHandoverOverrides));
+      entity.setCaseHandoverPolicies(writableCaseHandover);
     }
     if (internalGroupChatOverrides != null) {
       entity.setInternalGroupChatPolicies(serializeInternalGroupChat(writableInternalGroupChat));
@@ -763,9 +772,44 @@ public class TenantPermissionPolicyService {
     }
   }
 
-  private String serializeCaseHandover(CaseHandoverPolicies policies) {
+  /** Only submitted reasons change. A reason with no local fields follows the platform again. */
+  private String mergeCaseHandover(
+      String stored, CaseHandoverPolicies parent, CaseHandoverPolicies overrides) {
+    Map<String, CaseHandoverReasonPolicy> merged = new LinkedHashMap<>();
+    if (stored != null && !stored.isBlank()) {
+      merged.putAll(deserializeCaseHandover(stored).getReasons());
+    }
+    overrides
+        .getReasons()
+        .forEach(
+            (code, written) -> {
+              var platform = parent.getReasons().get(code);
+              if (written.getClientConsent() == null || written.getExplanationLevel() == null) {
+                CaseHandoverPolicyRules.preserveLegacyFields(
+                    resolveReason(platform, merged.get(code)), written);
+              }
+              var reason = sanitizeReason(code, platform, written);
+              var previous = merged.get(code);
+              // A temporary platform lock masks the local choice, including the CLIENT role.
+              // Echoing the lock when editing a template must not destroy that choice.
+              if (CaseHandoverPolicyRules.effectiveConsent(platform).getMode()
+                  == PermissionPolicyMode.ENFORCED) {
+                reason.setClientConsent(previous == null ? null : previous.getClientConsent());
+                reason.setClientConsentRequired(
+                    previous == null ? null : previous.getClientConsentRequired());
+                reason.setApprovalRoles(previous == null ? null : previous.getApprovalRoles());
+              }
+              CaseHandoverPolicyRules.validateSilentApproval(resolveReason(platform, reason));
+              if (reason.equals(new CaseHandoverReasonPolicy().code(reason.getCode()))) {
+                merged.remove(code);
+              } else {
+                merged.put(code, reason);
+              }
+            });
     try {
-      return objectMapper.writeValueAsString(policies);
+      return merged.isEmpty()
+          ? null
+          : HANDOVER_WRITER.writeValueAsString(new CaseHandoverPolicies(merged));
     } catch (JsonProcessingException exception) {
       throw mappingFailure("serialize Case Handover policies", exception);
     }
@@ -792,105 +836,118 @@ public class TenantPermissionPolicyService {
     return Map.copyOf(writable);
   }
 
-  private CaseHandoverPolicies sanitizeCaseHandoverOverrides(
-      CaseHandoverPolicies parent, CaseHandoverPolicies local) {
-    if (local == null) {
-      return null;
+  private boolean requiresApproval(CaseHandoverReasonPolicy parent) {
+    var roles = parent.getApprovalRoles();
+    return roles != null
+        && roles.getMode() == PermissionPolicyMode.ENFORCED
+        && !roles.getValue().isEmpty();
+  }
+
+  private CaseHandoverReasonPolicy sanitizeReason(
+      String code, CaseHandoverReasonPolicy parentReason, CaseHandoverReasonPolicy localReason) {
+    ConsentPermissionPolicy consent =
+        sanitizePolicy(
+            CaseHandoverPolicyRules.effectiveConsent(parentReason),
+            CaseHandoverPolicyRules.effectiveConsent(localReason),
+            code + ".clientConsent");
+    if (consent != null
+        && consent.getValue() == CaseHandoverConsentValue.SILENT
+        && requiresApproval(parentReason)) {
+      throw new TenantBadRequestException("Silent Case Handover cannot override required approval");
     }
-    Map<String, CaseHandoverReasonPolicy> writableReasons = new LinkedHashMap<>();
-    local
-        .getReasons()
-        .forEach(
-            (code, localReason) -> {
-              CaseHandoverReasonPolicy parentReason = parent.getReasons().get(code);
-              ConsentPermissionPolicy consent =
-                  sanitizePolicy(
-                      CaseHandoverPolicyRules.effectiveConsent(parentReason),
-                      CaseHandoverPolicyRules.effectiveConsent(localReason),
-                      code + ".clientConsent");
-              writableReasons.put(
-                  code,
-                  new CaseHandoverReasonPolicy(
-                          localReason.getCode(),
-                          sanitizePolicy(
-                              parentReason.getLabels(), localReason.getLabels(), code + ".labels"),
-                          sanitizePolicy(
-                              parentReason.getEnabled(),
-                              localReason.getEnabled(),
-                              code + ".enabled"),
-                          sanitizePolicy(
-                              parentReason.getAccessAllowed(),
-                              localReason.getAccessAllowed(),
-                              code + ".accessAllowed"),
-                          CaseHandoverPolicyRules.legacyConsentMirror(consent),
-                          sanitizePolicy(
-                              parentReason.getApprovalRoles(),
-                              localReason.getApprovalRoles(),
-                              code + ".approvalRoles"),
-                          sanitizePolicy(
-                              parentReason.getClientNotificationTemplates(),
-                              localReason.getClientNotificationTemplates(),
-                              code + ".clientNotificationTemplates"))
-                      .clientConsent(consent)
-                      .maxAccessDurationMinutes(
-                          sanitizePolicy(
-                              parentReason.getMaxAccessDurationMinutes(),
-                              localReason.getMaxAccessDurationMinutes(),
-                              code + ".maxAccessDurationMinutes"))
-                      .explanationLevel(
-                          sanitizePolicy(
-                              CaseHandoverPolicyRules.effectiveExplanationLevel(parentReason),
-                              localReason.getExplanationLevel(),
-                              code + ".explanationLevel")));
-            });
-    return new CaseHandoverPolicies(Map.copyOf(writableReasons));
+    return new CaseHandoverReasonPolicy(
+            localReason.getCode(),
+            sanitizePolicy(parentReason.getLabels(), localReason.getLabels(), code + ".labels"),
+            sanitizePolicy(parentReason.getEnabled(), localReason.getEnabled(), code + ".enabled"),
+            sanitizePolicy(
+                parentReason.getAccessAllowed(),
+                localReason.getAccessAllowed(),
+                code + ".accessAllowed"),
+            CaseHandoverPolicyRules.legacyConsentMirror(consent),
+            sanitizePolicy(
+                parentReason.getApprovalRoles(),
+                localReason.getApprovalRoles(),
+                code + ".approvalRoles"),
+            sanitizePolicy(
+                parentReason.getClientNotificationTemplates(),
+                CaseHandoverPolicyDefaults.currentTemplates(
+                    code, localReason.getClientNotificationTemplates()),
+                code + ".clientNotificationTemplates"))
+        .clientConsent(consent)
+        .maxAccessDurationMinutes(
+            sanitizePolicy(
+                parentReason.getMaxAccessDurationMinutes(),
+                localReason.getMaxAccessDurationMinutes(),
+                code + ".maxAccessDurationMinutes"))
+        .explanationLevel(
+            sanitizePolicy(
+                CaseHandoverPolicyRules.effectiveExplanationLevel(parentReason),
+                localReason.getExplanationLevel(),
+                code + ".explanationLevel"));
   }
 
   private BooleanPermissionPolicy sanitizePolicy(
       BooleanPermissionPolicy parent, BooleanPermissionPolicy local, String field) {
-    return sanitizePolicy(parent, local, field, this::toDomain);
+    return sanitizePolicy(
+        parent, local, field, this::toDomain, BooleanPermissionPolicy::getInherited);
   }
 
   private IntegerPermissionPolicy sanitizePolicy(
       IntegerPermissionPolicy parent, IntegerPermissionPolicy local, String field) {
-    return sanitizePolicy(parent, local, field, this::toDomain);
+    return sanitizePolicy(
+        parent, local, field, this::toDomain, IntegerPermissionPolicy::getInherited);
   }
 
   private ConsentPermissionPolicy sanitizePolicy(
       ConsentPermissionPolicy parent, ConsentPermissionPolicy local, String field) {
-    return sanitizePolicy(parent, local, field, this::toDomain);
+    return sanitizePolicy(
+        parent, local, field, this::toDomain, ConsentPermissionPolicy::getInherited);
   }
 
   private ExplanationLevelPermissionPolicy sanitizePolicy(
       ExplanationLevelPermissionPolicy parent,
       ExplanationLevelPermissionPolicy local,
       String field) {
-    return sanitizePolicy(parent, local, field, this::toDomain);
+    return sanitizePolicy(
+        parent, local, field, this::toDomain, ExplanationLevelPermissionPolicy::getInherited);
   }
 
   private StringListPermissionPolicy sanitizePolicy(
       StringListPermissionPolicy parent, StringListPermissionPolicy local, String field) {
-    return sanitizePolicy(parent, local, field, this::toDomain);
+    return sanitizePolicy(
+        parent, local, field, this::toDomain, StringListPermissionPolicy::getInherited);
   }
 
   private MultilingualTextPermissionPolicy sanitizePolicy(
       MultilingualTextPermissionPolicy parent,
       MultilingualTextPermissionPolicy local,
       String field) {
-    return sanitizePolicy(parent, local, field, this::toDomain);
+    return sanitizePolicy(
+        parent, local, field, this::toDomain, MultilingualTextPermissionPolicy::getInherited);
   }
 
   private <T, P> P sanitizePolicy(
-      P parent, P local, String field, java.util.function.Function<P, PolicyValue<T>> converter) {
-    if (parent == null || local == null) {
-      return local;
+      P parent,
+      P local,
+      String field,
+      Function<P, PolicyValue<T>> converter,
+      Function<P, Boolean> inherited) {
+    if (local == null) {
+      return null;
     }
     PolicyValue<T> parentPolicy = converter.apply(parent);
-    if (parentPolicy.mode() != com.vi.tenantservice.api.policy.PermissionPolicyMode.ENFORCED) {
-      return local;
+    PolicyValue<T> written = converter.apply(local);
+    if (parentPolicy.mode() == com.vi.tenantservice.api.policy.PermissionPolicyMode.ENFORCED) {
+      if (!parentPolicy.equals(written)) {
+        throw new TenantBadRequestException("Cannot override enforced policy: " + field);
+      }
+      return null;
     }
-    assertEnforcedEcho(parentPolicy, converter.apply(local), field);
-    return null;
+    // A GET echo must keep following the platform. Explicit false pins even the same value.
+    Boolean inherit = inherited.apply(local);
+    return Boolean.TRUE.equals(inherit) || (inherit == null && parentPolicy.equals(written))
+        ? null
+        : local;
   }
 
   private <T> void assertEnforcedEcho(PolicyValue<T> parent, PolicyValue<T> local, String field) {
@@ -901,10 +958,20 @@ public class TenantPermissionPolicyService {
 
   private CaseHandoverReasonPolicy resolveReason(
       CaseHandoverReasonPolicy parent, CaseHandoverReasonPolicy local) {
-    ConsentPermissionPolicy consent =
-        resolveConsent(
-            CaseHandoverPolicyRules.effectiveConsent(parent),
-            local == null ? null : CaseHandoverPolicyRules.effectiveConsent(local));
+    var parentConsent = CaseHandoverPolicyRules.effectiveConsent(parent);
+    var localConsent = CaseHandoverPolicyRules.effectiveConsent(local);
+    // A later platform approval requirement must also mask an older silent override.
+    if (localConsent != null
+        && localConsent.getValue() == CaseHandoverConsentValue.SILENT
+        && requiresApproval(parent)) {
+      localConsent = null;
+    }
+    var consent = resolveConsent(parentConsent, localConsent);
+    boolean usePlatformRoles =
+        local == null
+            || (Boolean.TRUE.equals(consent.getInherited())
+                && (consent.getMode() == PermissionPolicyMode.ENFORCED
+                    || consent.getValue() == CaseHandoverConsentValue.SILENT));
     return new CaseHandoverReasonPolicy(
             parent.getCode(),
             resolveMultilingual(parent.getLabels(), local == null ? null : local.getLabels()),
@@ -913,10 +980,12 @@ public class TenantPermissionPolicyService {
                 parent.getAccessAllowed(), local == null ? null : local.getAccessAllowed()),
             CaseHandoverPolicyRules.legacyConsentMirror(consent),
             resolveStringList(
-                parent.getApprovalRoles(), local == null ? null : local.getApprovalRoles()),
-            resolveMultilingual(
-                parent.getClientNotificationTemplates(),
-                local == null ? null : local.getClientNotificationTemplates()))
+                parent.getApprovalRoles(), usePlatformRoles ? null : local.getApprovalRoles()),
+            CaseHandoverPolicyDefaults.currentTemplates(
+                parent.getCode().getValue(),
+                resolveMultilingual(
+                    parent.getClientNotificationTemplates(),
+                    local == null ? null : local.getClientNotificationTemplates())))
         .clientConsent(consent)
         .maxAccessDurationMinutes(
             parent.getMaxAccessDurationMinutes() == null

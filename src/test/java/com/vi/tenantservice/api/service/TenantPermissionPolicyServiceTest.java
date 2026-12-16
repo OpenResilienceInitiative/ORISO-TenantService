@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vi.tenantservice.api.exception.SettingsUpdateConflictException;
+import com.vi.tenantservice.api.exception.TenantBadRequestException;
 import com.vi.tenantservice.api.model.BooleanPermissionPolicy;
 import com.vi.tenantservice.api.model.CaseHandoverConsentValue;
 import com.vi.tenantservice.api.model.CaseHandoverPolicies;
@@ -461,6 +462,45 @@ class TenantPermissionPolicyServiceTest {
   }
 
   @Test
+  void editingOneReasonSettingKeepsUntouchedValuesFollowingThePlatform() throws Exception {
+    var parent = CaseHandoverPolicyDefaults.create();
+    when(platformControls.getControls())
+        .thenReturn(new TenantAdminControls().caseHandoverPolicies(parent));
+    var wire = new ObjectMapper();
+    var request =
+        wire.readValue(
+            wire.writeValueAsString(service.getResolvedCaseHandoverPolicies(42L)),
+            CaseHandoverPolicies.class);
+    var advice = request.getReasons().get(CaseHandoverPolicyDefaults.ADVICE_NEEDED);
+    advice.getMaxAccessDurationMinutes().value(45).inherited(false);
+    advice.getAccessAllowed().inherited(false);
+
+    saveAndReadBack(request);
+    var platformAdvice = parent.getReasons().get(CaseHandoverPolicyDefaults.ADVICE_NEEDED);
+    platformAdvice.getEnabled().value(false);
+    platformAdvice.getAccessAllowed().value(false);
+    platformAdvice.getMaxAccessDurationMinutes().value(60);
+    platformAdvice.getClientConsent().value(CaseHandoverConsentValue.OPT_OUT);
+    platformAdvice.getClientNotificationTemplates().value(Map.of("de", "Neue Nachricht"));
+
+    var read = service.getResolvedCaseHandoverPolicies(42L).getReasons();
+    var resolved = read.get(CaseHandoverPolicyDefaults.ADVICE_NEEDED);
+    assertThat(resolved.getEnabled().getInherited()).isTrue();
+    assertThat(resolved.getEnabled().getValue()).isFalse();
+    assertThat(resolved.getMaxAccessDurationMinutes().getValue()).isEqualTo(45);
+    assertThat(resolved.getMaxAccessDurationMinutes().getInherited()).isFalse();
+    assertThat(resolved.getAccessAllowed().getValue()).isTrue();
+    assertThat(resolved.getAccessAllowed().getInherited()).isFalse();
+    assertThat(resolved.getClientConsent().getValue()).isEqualTo(CaseHandoverConsentValue.OPT_OUT);
+    assertThat(resolved.getClientConsentRequired().getInherited()).isTrue();
+    assertThat(resolved.getClientConsentRequired().getValue()).isFalse();
+    assertThat(resolved.getClientNotificationTemplates().getValue())
+        .containsEntry("de", "Neue Nachricht");
+    assertThat(resolved.getExplanationLevel().getInherited()).isTrue();
+    assertThat(read.get("COUNSELLOR_ON_HOLIDAY").getLabels().getInherited()).isTrue();
+  }
+
+  @Test
   void saveCaseHandover_shouldPersistTheExplanationLevelAndReadItBack() {
     when(platformControls.getControls())
         .thenReturn(
@@ -583,7 +623,7 @@ class TenantPermissionPolicyServiceTest {
                 CaseHandoverConsentValue.NONE, PermissionPolicyMode.ENFORCED));
 
     assertThatThrownBy(() -> service.saveOverrides(42L, Map.of(), local))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(TenantBadRequestException.class)
         .hasMessageContaining("NONE consent");
 
     verify(repository, never()).saveAndFlush(any());

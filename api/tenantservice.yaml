@@ -145,6 +145,7 @@ paths:
       tags:
         - tenant-controller
       summary: 'Updates platform-level tenant admin controls [Authorization: Super admin]'
+      description: Omitted Case Handover reasons retain their stored policies.
       operationId: updateTenantAdminControls
       requestBody:
         content:
@@ -158,6 +159,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TenantAdminControls'
+        400:
+          description: BAD REQUEST - invalid Case Handover policy
         401:
           description: UNAUTHORIZED - no/invalid Keycloak token
         403:
@@ -490,6 +493,12 @@ paths:
       summary: Updates tenant-scoped permission policy overrides
       description: >-
         Omitting a key in `policies` keeps the stored override for that feature.
+        Omitted Case Handover reasons keep their overrides. In a submitted reason, inherited=true
+        restores the current platform policy for that field, inherited=false explicitly saves a
+        tenant choice. Without inherited, an exact platform echo follows the platform. A changed
+        ENFORCED platform value or mode always rejects the entire write with 400, even when marked
+        inherited. Keep both consent representations in sync. SILENT requires an empty client
+        approval list and a false legacy mirror.
         Omitting `internalGroupChat` keeps the stored override. A platform requirement (ENFORCED)
         of `internalGroupChat.recipientScope` cannot be changed: an unchanged echo of it is
         accepted and discarded, a changed value or mode is refused with 400 and nothing is stored.
@@ -513,7 +522,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/TenantPermissionPolicies'
         400:
-          description: BAD REQUEST - the body tries to change an ENFORCED internalGroupChat.recipientScope, calendar.visibilityScope, calendar.showAskerUsernames or caseSharing.mode
+          description: BAD REQUEST - invalid Case Handover rule or attempt to change a platform requirement
         403:
           description: FORBIDDEN - tenant admins can update only their own tenant
   /tenantadmin/dpia:
@@ -3456,8 +3465,7 @@ components:
           $ref: '#/components/schemas/PermissionPolicyMode'
         inherited:
           type: boolean
-          readOnly: true
-          description: True when the resolved tenant value comes from the platform policy.
+          description: True for a platform value. Writable only on tenant Case Handover reason policies.
 
     IntegerPermissionPolicy:
       type: object
@@ -3472,7 +3480,7 @@ components:
           $ref: '#/components/schemas/PermissionPolicyMode'
         inherited:
           type: boolean
-          readOnly: true
+          description: True for a platform value. Writable only on tenant Case Handover reason policies.
 
     StringListPermissionPolicy:
       type: object
@@ -3487,7 +3495,7 @@ components:
           $ref: '#/components/schemas/PermissionPolicyMode'
         inherited:
           type: boolean
-          readOnly: true
+          description: True for a platform value. Writable only on tenant Case Handover reason policies.
 
     MultilingualTextPermissionPolicy:
       type: object
@@ -3501,14 +3509,19 @@ components:
           $ref: '#/components/schemas/PermissionPolicyMode'
         inherited:
           type: boolean
-          readOnly: true
+          description: True for a platform value. Writable only on tenant Case Handover reason policies.
 
     CaseHandoverConsentValue:
       type: string
+      description: >-
+        OPT_IN requires agreement, OPT_OUT allows objection. NONE informs the client without
+        requesting a choice. SILENT sends no notification to the client. NONE and SILENT are
+        suggestions only. The legacy boolean cannot distinguish them.
       enum:
         - OPT_IN
         - OPT_OUT
         - NONE
+        - SILENT
 
     CaseHandoverExplanationLevel:
       type: string
@@ -3530,7 +3543,7 @@ components:
           $ref: '#/components/schemas/PermissionPolicyMode'
         inherited:
           type: boolean
-          readOnly: true
+          description: True for a platform value. Writable only on tenant Case Handover reason policies.
 
     ConsentPermissionPolicy:
       type: object
@@ -3542,7 +3555,7 @@ components:
           $ref: '#/components/schemas/PermissionPolicyMode'
         inherited:
           type: boolean
-          readOnly: true
+          description: True for a platform value. Writable only on tenant Case Handover reason policies.
 
     InternalGroupChatRecipientScope:
       type: string
@@ -3684,7 +3697,7 @@ components:
         clientConsentRequired:
           $ref: '#/components/schemas/BooleanPermissionPolicy'
           deprecated: true
-          description: Transitional mirror. OPT_IN maps to true; OPT_OUT and NONE map to false.
+          description: Transitional mirror. OPT_IN maps to true; OPT_OUT, NONE and SILENT map to false.
         approvalRoles:
           $ref: '#/components/schemas/StringListPermissionPolicy'
         clientNotificationTemplates:

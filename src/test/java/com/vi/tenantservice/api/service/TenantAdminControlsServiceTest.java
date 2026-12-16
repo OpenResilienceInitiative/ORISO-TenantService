@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.vi.tenantservice.api.converter.TenantConverter;
 import com.vi.tenantservice.api.exception.SettingsUpdateConflictException;
+import com.vi.tenantservice.api.exception.TenantBadRequestException;
 import com.vi.tenantservice.api.model.BooleanPermissionPolicy;
 import com.vi.tenantservice.api.model.CaseHandoverConsentValue;
 import com.vi.tenantservice.api.model.ConsentPermissionPolicy;
@@ -551,13 +552,14 @@ class TenantAdminControlsServiceTest {
     ArgumentCaptor<TenantAdminControlsSettings> settings =
         ArgumentCaptor.forClass(TenantAdminControlsSettings.class);
     verify(tenantConverter).toTenantAdminControls(settings.capture());
-    var consent =
-        settings
-            .getValue()
-            .getCaseHandoverPolicies()
-            .getReasons()
-            .get("COUNSELLOR_ON_HOLIDAY")
-            .getClientConsent();
+    var reasons = settings.getValue().getCaseHandoverPolicies().getReasons();
+    assertThat(reasons.keySet())
+        .containsExactlyInAnyOrderElementsOf(
+            CaseHandoverPolicyDefaults.create().getReasons().keySet());
+    var holiday = reasons.get("COUNSELLOR_ON_HOLIDAY");
+    assertThat(holiday.getEnabled().getValue()).isTrue();
+    assertThat(holiday.getClientNotificationTemplates().getValue()).containsKeys("de", "en");
+    var consent = holiday.getClientConsent();
     assertThat(consent.getValue()).isEqualTo(CaseHandoverConsentValue.OPT_OUT);
     assertThat(consent.getMode())
         .isEqualTo(com.vi.tenantservice.api.model.PermissionPolicyMode.ENFORCED);
@@ -579,7 +581,7 @@ class TenantAdminControlsServiceTest {
     when(tenantAdminControlsRepository.findTopByOrderByIdAsc()).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> tenantAdminControlsService.updateControls(new TenantAdminControls()))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(TenantBadRequestException.class)
         .hasMessageContaining("NONE consent");
   }
 
