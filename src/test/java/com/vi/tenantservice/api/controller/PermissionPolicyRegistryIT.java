@@ -249,37 +249,60 @@ class PermissionPolicyRegistryIT {
     var advice = rules.path("reasons").path(CaseHandoverPolicyDefaults.ADVICE_NEEDED);
     var consent = (ObjectNode) advice.path("clientConsent");
     var mirror = (ObjectNode) advice.path("clientConsentRequired");
-    consent.put("value", "SILENT");
+    consent.put("value", "NONE").put("silent", true);
     mirror.put("value", false);
     ((ObjectNode) advice.path("approvalRoles")).putArray("value");
     platformWrites(rules)
         .andExpect(status().isOk())
-        .andExpect(jsonPath(ADVICE + ".clientConsent.value", is("SILENT")))
+        .andExpect(jsonPath(ADVICE + ".clientConsent.value", is("NONE")))
+        .andExpect(jsonPath(ADVICE + ".clientConsent.silent", is(true)))
         .andExpect(jsonPath(ADVICE + ".clientConsentRequired.value", is(false)));
 
     mvc.perform(get(TENANT_1_POLICIES).with(admin(1L)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath(ADVICE + ".clientConsent.value", is("SILENT")))
+        .andExpect(jsonPath(ADVICE + ".clientConsent.value", is("NONE")))
+        .andExpect(jsonPath(ADVICE + ".clientConsent.silent", is(true)))
         .andExpect(jsonPath(ADVICE + ".clientConsent.inherited", is(true)));
-    consent.put("value", "NONE").put("inherited", false);
+    consent.put("value", "NONE").put("silent", false).put("inherited", false);
     mirror.put("inherited", false);
     tenantWrites(rules)
         .andExpect(status().isOk())
         .andExpect(jsonPath(ADVICE + ".clientConsent.value", is("NONE")))
         .andExpect(jsonPath(ADVICE + ".clientConsent.inherited", is(false)))
+        .andExpect(jsonPath(ADVICE + ".clientConsent.silent", is(false)))
         .andExpect(jsonPath(ADVICE + ".clientConsentRequired.value", is(false)));
 
-    consent.put("value", "SILENT").put("mode", "ENFORCED");
+    consent.put("value", "NONE").put("silent", true).put("mode", "ENFORCED");
     mirror.put("mode", "ENFORCED");
     tenantWrites(rules).andExpect(status().isBadRequest());
     platformWrites(rules).andExpect(status().isBadRequest());
   }
 
   @Test
+  void pinnedSilenceCannotAcquireAnInheritedApprovalOnPlatformChange() throws Exception {
+    var rules = CaseHandoverPolicyDefaults.create();
+    var advice = rules.getReasons().get(CaseHandoverPolicyDefaults.ADVICE_NEEDED);
+    advice.getClientConsent().value(CaseHandoverConsentValue.NONE);
+    advice.getClientConsentRequired().value(false);
+    advice.getApprovalRoles().value(java.util.Set.of());
+    platformWrites(rules).andExpect(status().isOk());
+    advice.getClientConsent().silent(true).inherited(false);
+    advice.getClientConsentRequired().inherited(false);
+    advice.getApprovalRoles().inherited(true);
+    tenantWrites(rules).andExpect(status().isOk());
+    platformWrites(CaseHandoverPolicyDefaults.create()).andExpect(status().isOk());
+    mvc.perform(get(TENANT_1_POLICIES).with(admin(1L)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath(ADVICE + ".clientConsent.value", is("NONE")))
+        .andExpect(jsonPath(ADVICE + ".clientConsent.silent", is(true)))
+        .andExpect(jsonPath(ADVICE + ".approvalRoles.value.length()", is(0)));
+  }
+
+  @Test
   void silentRejectsAnyApprovalRoleOnBothLevels() throws Exception {
     var rules = CaseHandoverPolicyDefaults.create();
     var advice = rules.getReasons().get(CaseHandoverPolicyDefaults.ADVICE_NEEDED);
-    advice.getClientConsent().value(CaseHandoverConsentValue.SILENT).inherited(false);
+    advice.getClientConsent().value(CaseHandoverConsentValue.NONE).silent(true).inherited(false);
     advice.getClientConsentRequired().value(false).inherited(false);
     advice.getApprovalRoles().value(java.util.Set.of("SUPERVISOR")).inherited(false);
     platformWrites(rules).andExpect(status().isBadRequest());
@@ -322,7 +345,8 @@ class PermissionPolicyRegistryIT {
     template.put("inherited", false).putObject("value").put("de", "Lokaler Text");
     tenantWrites(echo).andExpect(status().isOk());
     rule.getClientConsent()
-        .value(CaseHandoverConsentValue.SILENT)
+        .value(CaseHandoverConsentValue.NONE)
+        .silent(true)
         .mode(PermissionPolicyMode.SUGGESTED);
     rule.getClientConsentRequired().mode(PermissionPolicyMode.SUGGESTED);
     platformWrites(platform).andExpect(status().isOk());
@@ -337,7 +361,7 @@ class PermissionPolicyRegistryIT {
   void silentCannotConflictWithTheConsentMirrorOrInheritedClientApproval() throws Exception {
     var rules = CaseHandoverPolicyDefaults.create();
     var advice = rules.getReasons().get(CaseHandoverPolicyDefaults.ADVICE_NEEDED);
-    advice.getClientConsent().value(CaseHandoverConsentValue.SILENT).inherited(false);
+    advice.getClientConsent().value(CaseHandoverConsentValue.NONE).silent(true).inherited(false);
     advice.getApprovalRoles().value(java.util.Set.of());
     platformWrites(rules).andExpect(status().isBadRequest());
     advice.getClientConsentRequired().value(false).inherited(false);
@@ -347,7 +371,8 @@ class PermissionPolicyRegistryIT {
 
     tenantWrites(rules)
         .andExpect(status().isOk())
-        .andExpect(jsonPath(ADVICE + ".clientConsent.value", is("SILENT")))
+        .andExpect(jsonPath(ADVICE + ".clientConsent.value", is("NONE")))
+        .andExpect(jsonPath(ADVICE + ".clientConsent.silent", is(true)))
         .andExpect(jsonPath(ADVICE + ".clientConsentRequired.value", is(false)))
         .andExpect(jsonPath(ADVICE + ".approvalRoles.value.length()", is(0)));
 

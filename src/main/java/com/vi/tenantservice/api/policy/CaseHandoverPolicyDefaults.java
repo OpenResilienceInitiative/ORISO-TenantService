@@ -141,7 +141,7 @@ public final class CaseHandoverPolicyDefaults {
   }
 
   private static ConsentPermissionPolicy consent(CaseHandoverConsentValue value) {
-    return new ConsentPermissionPolicy(value, PermissionPolicyMode.SUGGESTED);
+    return new ConsentPermissionPolicy(value, PermissionPolicyMode.SUGGESTED).silent(false);
   }
 
   private static MultilingualTextPermissionPolicy multilingual(Map<String, String> value) {

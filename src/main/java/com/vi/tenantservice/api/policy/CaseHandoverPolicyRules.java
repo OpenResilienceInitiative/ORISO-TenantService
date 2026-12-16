@@ -42,6 +42,7 @@ public final class CaseHandoverPolicyRules {
               ConsentPermissionPolicy consent =
                   Objects.requireNonNullElse(effectiveConsent(reason), fallback.getClientConsent());
               validateConsent(consent);
+              consent.setSilent(Boolean.TRUE.equals(consent.getSilent()));
               normalized.put(
                   code,
                   new CaseHandoverReasonPolicy(
@@ -95,6 +96,14 @@ public final class CaseHandoverPolicyRules {
     if (written.getExplanationLevel() == null) {
       written.setExplanationLevel(previous.getExplanationLevel());
     }
+    var typed = written.getClientConsent();
+    if (typed != null
+        && typed.getSilent() == null
+        && typed.getValue() == CaseHandoverConsentValue.NONE
+        && previous.getClientConsent() != null
+        && Boolean.TRUE.equals(previous.getClientConsent().getSilent())) {
+      typed.setSilent(true);
+    }
     var mirror = written.getClientConsentRequired();
     var before = previous.getClientConsentRequired();
     if (written.getClientConsent() == null
@@ -138,7 +147,7 @@ public final class CaseHandoverPolicyRules {
         validateSilentApproval(reason);
         BooleanPermissionPolicy legacy = reason.getClientConsentRequired();
         if (legacy != null
-            && (typed.getValue() == CaseHandoverConsentValue.SILENT
+            && (Boolean.TRUE.equals(typed.getSilent())
                 || legacy.getMode() == PermissionPolicyMode.ENFORCED)
             && (legacy.getMode() != typed.getMode()
                 || !legacyConsentMirror(typed).getValue().equals(legacy.getValue()))) {
@@ -154,7 +163,7 @@ public final class CaseHandoverPolicyRules {
   /** Check resolved roles too: an inherited approval cannot be hidden by a local empty list. */
   public static void validateSilentApproval(CaseHandoverReasonPolicy reason) {
     if (reason.getClientConsent() != null
-        && reason.getClientConsent().getValue() == CaseHandoverConsentValue.SILENT
+        && Boolean.TRUE.equals(reason.getClientConsent().getSilent())
         && (reason.getApprovalRoles() == null
             || reason.getApprovalRoles().getValue() == null
             || !reason.getApprovalRoles().getValue().isEmpty())) {
@@ -233,8 +242,11 @@ public final class CaseHandoverPolicyRules {
   }
 
   private static void validateConsent(ConsentPermissionPolicy consent) {
-    if ((consent.getValue() == CaseHandoverConsentValue.NONE
-            || consent.getValue() == CaseHandoverConsentValue.SILENT)
+    if (Boolean.TRUE.equals(consent.getSilent())
+        && consent.getValue() != CaseHandoverConsentValue.NONE) {
+      throw new IllegalArgumentException("Only a handover without a consent request can be silent");
+    }
+    if (consent.getValue() == CaseHandoverConsentValue.NONE
         && consent.getMode() == PermissionPolicyMode.ENFORCED) {
       throw new IllegalArgumentException(
           "Case Handover " + consent.getValue() + " consent requires SUGGESTED mode");

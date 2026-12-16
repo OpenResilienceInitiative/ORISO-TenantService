@@ -784,7 +784,9 @@ public class TenantPermissionPolicyService {
         .forEach(
             (code, written) -> {
               var platform = parent.getReasons().get(code);
-              if (written.getClientConsent() == null || written.getExplanationLevel() == null) {
+              if (written.getClientConsent() == null
+                  || written.getClientConsent().getSilent() == null
+                  || written.getExplanationLevel() == null) {
                 CaseHandoverPolicyRules.preserveLegacyFields(
                     resolveReason(platform, merged.get(code)), written);
               }
@@ -851,9 +853,23 @@ public class TenantPermissionPolicyService {
             CaseHandoverPolicyRules.effectiveConsent(localReason),
             code + ".clientConsent");
     if (consent != null
-        && consent.getValue() == CaseHandoverConsentValue.SILENT
+        && Boolean.TRUE.equals(consent.getSilent())
         && requiresApproval(parentReason)) {
       throw new TenantBadRequestException("Silent Case Handover cannot override required approval");
+    }
+    var approvalRoles =
+        sanitizePolicy(
+            parentReason.getApprovalRoles(),
+            localReason.getApprovalRoles(),
+            code + ".approvalRoles");
+    // A provider can pin silent while the empty approval list still comes from above.
+    // Keep that pair intact if the platform later suggests a client approval.
+    if (consent != null
+        && Boolean.TRUE.equals(consent.getSilent())
+        && approvalRoles == null
+        && parentReason.getApprovalRoles().getValue().isEmpty()) {
+      approvalRoles =
+          new StringListPermissionPolicy(Set.of(), PermissionPolicyMode.SUGGESTED).inherited(false);
     }
     return new CaseHandoverReasonPolicy(
             localReason.getCode(),
@@ -864,10 +880,7 @@ public class TenantPermissionPolicyService {
                 localReason.getAccessAllowed(),
                 code + ".accessAllowed"),
             CaseHandoverPolicyRules.legacyConsentMirror(consent),
-            sanitizePolicy(
-                parentReason.getApprovalRoles(),
-                localReason.getApprovalRoles(),
-                code + ".approvalRoles"),
+            approvalRoles,
             sanitizePolicy(
                 parentReason.getClientNotificationTemplates(),
                 CaseHandoverPolicyDefaults.currentTemplates(
@@ -962,7 +975,7 @@ public class TenantPermissionPolicyService {
     var localConsent = CaseHandoverPolicyRules.effectiveConsent(local);
     // A later platform approval requirement must also mask an older silent override.
     if (localConsent != null
-        && localConsent.getValue() == CaseHandoverConsentValue.SILENT
+        && Boolean.TRUE.equals(localConsent.getSilent())
         && requiresApproval(parent)) {
       localConsent = null;
     }
@@ -971,7 +984,7 @@ public class TenantPermissionPolicyService {
         local == null
             || (Boolean.TRUE.equals(consent.getInherited())
                 && (consent.getMode() == PermissionPolicyMode.ENFORCED
-                    || consent.getValue() == CaseHandoverConsentValue.SILENT));
+                    || Boolean.TRUE.equals(consent.getSilent())));
     return new CaseHandoverReasonPolicy(
             parent.getCode(),
             resolveMultilingual(parent.getLabels(), local == null ? null : local.getLabels()),
@@ -1019,10 +1032,11 @@ public class TenantPermissionPolicyService {
 
   private ConsentPermissionPolicy resolveConsent(
       ConsentPermissionPolicy parent, ConsentPermissionPolicy local) {
-    ResolvedPolicyValue<CaseHandoverConsentValue> resolved =
+    ResolvedPolicyValue<ConsentChoice> resolved =
         PermissionPolicyResolver.resolveWithOrigin(toDomain(parent), toDomain(local));
     return new ConsentPermissionPolicy(
-            resolved.value(), PermissionPolicyMode.valueOf(resolved.mode().name()))
+            resolved.value().value(), PermissionPolicyMode.valueOf(resolved.mode().name()))
+        .silent(resolved.value().silent())
         .inherited(resolved.inherited());
   }
 
@@ -1065,8 +1079,14 @@ public class TenantPermissionPolicyService {
     return policy == null ? null : toDomain(policy.getMode(), policy.getValue());
   }
 
-  private PolicyValue<CaseHandoverConsentValue> toDomain(ConsentPermissionPolicy policy) {
-    return policy == null ? null : toDomain(policy.getMode(), policy.getValue());
+  private record ConsentChoice(CaseHandoverConsentValue value, boolean silent) {}
+
+  private PolicyValue<ConsentChoice> toDomain(ConsentPermissionPolicy policy) {
+    return policy == null
+        ? null
+        : toDomain(
+            policy.getMode(),
+            new ConsentChoice(policy.getValue(), Boolean.TRUE.equals(policy.getSilent())));
   }
 
   private PolicyValue<CaseHandoverExplanationLevel> toDomain(

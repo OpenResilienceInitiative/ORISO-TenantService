@@ -37,7 +37,8 @@ class PermissionPolicyOpenApiContractTest {
                 .toArray(String[]::new));
     assertThat((List<String>) booleanPolicy.get("required")).containsExactly("value", "mode");
     assertThat((List<String>) consentValue.get("enum"))
-        .containsExactly("OPT_IN", "OPT_OUT", "NONE", "SILENT");
+        .containsExactly("OPT_IN", "OPT_OUT", "NONE");
+    assertThat((Map<String, Object>) consentPolicy.get("properties")).containsKey("silent");
     assertThat((List<String>) consentPolicy.get("required")).containsExactly("value", "mode");
     for (String schemaName :
         List.of(

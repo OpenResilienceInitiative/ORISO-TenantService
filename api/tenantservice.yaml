@@ -3514,14 +3514,12 @@ components:
     CaseHandoverConsentValue:
       type: string
       description: >-
-        OPT_IN requires agreement, OPT_OUT allows objection. NONE informs the client without
-        requesting a choice. SILENT sends no notification to the client. NONE and SILENT are
-        suggestions only. The legacy boolean cannot distinguish them.
+        OPT_IN requires agreement, OPT_OUT allows objection. NONE does not request a decision.
+        With NONE the client receives a notice unless silent is explicitly true.
       enum:
         - OPT_IN
         - OPT_OUT
         - NONE
-        - SILENT
 
     CaseHandoverExplanationLevel:
       type: string
@@ -3551,6 +3549,9 @@ components:
       properties:
         value:
           $ref: '#/components/schemas/CaseHandoverConsentValue'
+        silent:
+          type: boolean
+          description: Optional. Only true with suggested NONE and no approvals. Omitted on older servers.
         mode:
           $ref: '#/components/schemas/PermissionPolicyMode'
         inherited:
@@ -3697,7 +3698,7 @@ components:
         clientConsentRequired:
           $ref: '#/components/schemas/BooleanPermissionPolicy'
           deprecated: true
-          description: Transitional mirror. OPT_IN maps to true; OPT_OUT, NONE and SILENT map to false.
+          description: Transitional mirror. OPT_IN maps to true; OPT_OUT and NONE map to false.
         approvalRoles:
           $ref: '#/components/schemas/StringListPermissionPolicy'
         clientNotificationTemplates:
