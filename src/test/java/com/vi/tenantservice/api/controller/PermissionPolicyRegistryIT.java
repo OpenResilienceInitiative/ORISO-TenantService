@@ -354,6 +354,46 @@ class PermissionPolicyRegistryIT {
   }
 
   @Test
+  void inheritedSilenceMasksAnApprovalOverrideOnlyUntilThePlatformReverts() throws Exception {
+    var local = CaseHandoverPolicyDefaults.create();
+    var advice = local.getReasons().get(CaseHandoverPolicyDefaults.ADVICE_NEEDED);
+    advice.getClientConsent().inherited(true);
+    advice.getClientConsentRequired().inherited(true);
+    advice.getApprovalRoles().value(java.util.Set.of("SUPERVISOR")).inherited(false);
+    tenantWrites(local).andExpect(status().isOk());
+
+    var platform = CaseHandoverPolicyDefaults.create();
+    var rule = platform.getReasons().get(CaseHandoverPolicyDefaults.ADVICE_NEEDED);
+    rule.getClientConsent().value(CaseHandoverConsentValue.NONE).silent(true);
+    rule.getClientConsentRequired().value(false);
+    rule.getApprovalRoles().value(java.util.Set.of());
+    platformWrites(platform).andExpect(status().isOk());
+    var silent =
+        mvc.perform(get(TENANT_1_POLICIES).with(admin(1L)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath(ADVICE + ".clientConsent.silent", is(true)))
+            .andExpect(jsonPath(ADVICE + ".approvalRoles.value.length()", is(0)))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    var echo = new ObjectMapper().readTree(silent).path("caseHandoverPolicies");
+    var template =
+        (ObjectNode)
+            echo.path("reasons")
+                .path(CaseHandoverPolicyDefaults.ADVICE_NEEDED)
+                .path("clientNotificationTemplates");
+    template.put("inherited", false).putObject("value").put("de", "Angepasst");
+    tenantWrites(echo)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath(ADVICE + ".approvalRoles.value.length()", is(0)));
+    platformWrites(CaseHandoverPolicyDefaults.create()).andExpect(status().isOk());
+    mvc.perform(get(TENANT_1_POLICIES).with(admin(1L)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath(ADVICE + ".approvalRoles.value[0]", is("SUPERVISOR")))
+        .andExpect(jsonPath(ADVICE + ".clientNotificationTemplates.value.de", is("Angepasst")));
+  }
+
+  @Test
   void silentRejectsAnyApprovalRoleOnBothLevels() throws Exception {
     var rules = CaseHandoverPolicyDefaults.create();
     var advice = rules.getReasons().get(CaseHandoverPolicyDefaults.ADVICE_NEEDED);

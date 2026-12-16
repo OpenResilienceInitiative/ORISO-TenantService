@@ -843,7 +843,14 @@ public class TenantPermissionPolicyService {
       next.setApprovalRoles(previous == null ? null : previous.getApprovalRoles());
     }
     if (previous == null) return;
-    if (platform.getApprovalRoles().getMode() == required && next.getApprovalRoles() == null) {
+    // An inherited silent default temporarily hides local roles, just like a role lock.
+    // Switching from an explicit local choice to inheritance is a deliberate reset.
+    boolean stillInheritingSilence =
+        Boolean.TRUE.equals(CaseHandoverPolicyRules.effectiveConsent(platform).getSilent())
+            && CaseHandoverPolicyRules.effectiveConsent(previous) == null
+            && next.getClientConsent() == null;
+    if ((platform.getApprovalRoles().getMode() == required || stillInheritingSilence)
+        && next.getApprovalRoles() == null) {
       next.setApprovalRoles(previous.getApprovalRoles());
     }
     if (platform.getLabels().getMode() == required) {
