@@ -843,6 +843,18 @@ public class TenantPermissionPolicyService {
       next.setApprovalRoles(previous == null ? null : previous.getApprovalRoles());
     }
     if (previous == null) return;
+    if (platform.getApprovalRoles().getMode() == required && next.getApprovalRoles() == null) {
+      next.setApprovalRoles(previous.getApprovalRoles());
+    }
+    if (platform.getLabels().getMode() == required) {
+      next.setLabels(previous.getLabels());
+    }
+    if (platform.getEnabled().getMode() == required) {
+      next.setEnabled(previous.getEnabled());
+    }
+    if (platform.getAccessAllowed().getMode() == required) {
+      next.setAccessAllowed(previous.getAccessAllowed());
+    }
     if (platform.getMaxAccessDurationMinutes() != null
         && platform.getMaxAccessDurationMinutes().getMode() == required) {
       next.setMaxAccessDurationMinutes(previous.getMaxAccessDurationMinutes());

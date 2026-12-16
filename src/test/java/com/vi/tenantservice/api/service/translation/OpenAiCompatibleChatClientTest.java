@@ -112,6 +112,21 @@ class OpenAiCompatibleChatClientTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("providers")
+  void protectsHandoverPlaceholdersInTheSystemPrompt(
+      String providerId, Function<String, TranslationProviderClient> factory) {
+    var template = "<code>{{newAdvisor}}</code> für <code>{{duration}}</code>";
+    stubSuccess("<code>{{newAdvisor}}</code> for <code>{{duration}}</code>");
+    client(factory).translateHtml("test-key", "de", "en", template);
+    wireMock.verify(
+        postRequestedFor(urlEqualTo(CHAT_COMPLETIONS))
+            .withRequestBody(
+                matchingJsonPath("$.messages[0].content", containing("{{newAdvisor}}")))
+            .withRequestBody(matchingJsonPath("$.messages[0].content", containing("{{duration}}")))
+            .withRequestBody(matchingJsonPath("$.messages[1].content", equalTo(template))));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("providers")
   void translateHtml_Should_describeInformalGermanExplicitly_When_targetIsDeInformal(
       String providerId, Function<String, TranslationProviderClient> factory) {
     stubSuccess("<p>Hallo, schön, dass du da bist</p>");

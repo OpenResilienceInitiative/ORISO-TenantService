@@ -38,6 +38,8 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
@@ -298,19 +300,27 @@ class PermissionPolicyRegistryIT {
         .andExpect(jsonPath(ADVICE + ".approvalRoles.value.length()", is(0)));
   }
 
-  @Test
-  void anApprovalOnlyLockMasksSilentOverridesWithoutErasingThemOnAnUnrelatedEdit()
-      throws Exception {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void approvalLockDoesNotEraseLocalSettingsOnAnUnrelatedEdit(boolean silent) throws Exception {
     var rules = CaseHandoverPolicyDefaults.create();
     var advice = rules.getReasons().get(CaseHandoverPolicyDefaults.ADVICE_NEEDED);
-    advice.getClientConsent().value(CaseHandoverConsentValue.NONE).silent(true).inherited(false);
-    advice.getClientConsentRequired().value(false).inherited(false);
-    advice.getApprovalRoles().value(java.util.Set.of()).inherited(false);
+    var choice = silent ? CaseHandoverConsentValue.NONE : CaseHandoverConsentValue.OPT_IN;
+    var roles = silent ? java.util.Set.<String>of() : java.util.Set.of("SUPERVISOR");
+    advice.getClientConsent().value(choice).silent(silent).inherited(false);
+    advice.getLabels().value(java.util.Map.of("de", "Eigene Bezeichnung")).inherited(false);
+    advice.getEnabled().value(false).inherited(false);
+    advice.getAccessAllowed().value(false).inherited(false);
+    advice.getClientConsentRequired().value(!silent).inherited(false);
+    advice.getApprovalRoles().value(roles).inherited(false);
     advice.getMaxAccessDurationMinutes().value(45).inherited(false);
     tenantWrites(rules).andExpect(status().isOk());
 
     var platform = CaseHandoverPolicyDefaults.create();
     var lock = platform.getReasons().get(CaseHandoverPolicyDefaults.ADVICE_NEEDED);
+    lock.getLabels().mode(PermissionPolicyMode.ENFORCED);
+    lock.getEnabled().mode(PermissionPolicyMode.ENFORCED);
+    lock.getAccessAllowed().mode(PermissionPolicyMode.ENFORCED);
     lock.getApprovalRoles().mode(PermissionPolicyMode.ENFORCED);
     lock.getMaxAccessDurationMinutes().mode(PermissionPolicyMode.ENFORCED);
     platformWrites(platform).andExpect(status().isOk());
@@ -334,8 +344,11 @@ class PermissionPolicyRegistryIT {
     platformWrites(CaseHandoverPolicyDefaults.create()).andExpect(status().isOk());
     mvc.perform(get(TENANT_1_POLICIES).with(admin(1L)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath(ADVICE + ".clientConsent.silent", is(true)))
-        .andExpect(jsonPath(ADVICE + ".approvalRoles.value.length()", is(0)))
+        .andExpect(jsonPath(ADVICE + ".clientConsent.silent", is(silent)))
+        .andExpect(jsonPath(ADVICE + ".approvalRoles.value", is(java.util.List.copyOf(roles))))
+        .andExpect(jsonPath(ADVICE + ".labels.value.de", is("Eigene Bezeichnung")))
+        .andExpect(jsonPath(ADVICE + ".enabled.value", is(false)))
+        .andExpect(jsonPath(ADVICE + ".accessAllowed.value", is(false)))
         .andExpect(jsonPath(ADVICE + ".maxAccessDurationMinutes.value", is(45)))
         .andExpect(jsonPath(ADVICE + ".clientNotificationTemplates.value.de", is("Lokaler Text")));
   }
