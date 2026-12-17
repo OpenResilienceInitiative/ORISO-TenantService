@@ -68,6 +68,10 @@ import com.vi.tenantservice.api.validation.SubdomainValidator;
 import com.vi.tenantservice.api.validation.TenantInputSanitizer;
 import com.vi.tenantservice.config.security.AuthorisationService;
 import com.vi.tenantservice.consultingtypeservice.generated.web.model.FullConsultingTypeResponseDTO;
+import com.vi.tenantservice.consultingtypeservice.generated.web.model.NewMessageDTO;
+import com.vi.tenantservice.consultingtypeservice.generated.web.model.NotificationsDTO;
+import com.vi.tenantservice.consultingtypeservice.generated.web.model.TeamSessionsDTO;
+import com.vi.tenantservice.consultingtypeservice.generated.web.model.WelcomeMessageDTO;
 import com.vi.tenantservice.useradminservice.generated.web.model.AdminDTO;
 import com.vi.tenantservice.useradminservice.generated.web.model.AdminResponseDTO;
 import java.time.LocalDateTime;
@@ -116,7 +120,7 @@ class TenantServiceFacadeTest {
 
   @Mock private TenantConverter converter;
 
-  @Mock private ConsultingTypePatchDTOConverter consultingTypePatchDTOConverter;
+  @Spy private ConsultingTypePatchDTOConverter consultingTypePatchDTOConverter;
 
   @Mock private TenantService tenantService;
   @Mock private jakarta.persistence.EntityManager entityManager;
@@ -820,7 +824,7 @@ class TenantServiceFacadeTest {
               return tenantEntity;
             });
     givenConsultingTypeReturnsConsultingTypeByTenantId();
-    when(tenantService.update(tenantEntity)).thenReturn(tenantEntity);
+    when(tenantService.update(eq(tenantEntity), any())).thenReturn(tenantEntity);
     when(converter.toMultilingualDTO(tenantEntity)).thenReturn(sanitizedTenantDTO);
 
     tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
@@ -831,7 +835,7 @@ class TenantServiceFacadeTest {
                 new TenantLegalVersionService.PublishedLegalTexts(
                     "{\"de\":\"old imprint\"}", "{\"de\":\"old privacy\"}")),
             any());
-    verify(tenantService).update(tenantEntity);
+    verify(tenantService).update(eq(tenantEntity), any());
   }
 
   @Test
@@ -1219,7 +1223,7 @@ class TenantServiceFacadeTest {
     when(tenantService.findTenantById(ID)).thenReturn(Optional.of(tenantEntity));
     when(converter.toEntity(tenantEntity, sanitizedTenantDTO)).thenReturn(tenantEntity);
     givenConsultingTypeReturnsConsultingTypeByTenantId();
-    when(tenantService.update(tenantEntity)).thenReturn(tenantEntity);
+    when(tenantService.update(eq(tenantEntity), any())).thenReturn(tenantEntity);
     when(converter.toMultilingualDTO(tenantEntity)).thenReturn(sanitizedTenantDTO);
 
     // when
@@ -1228,7 +1232,7 @@ class TenantServiceFacadeTest {
     // then
     verify(tenantService).findTenantById(ID);
     verify(converter).toEntity(tenantEntity, sanitizedTenantDTO);
-    verify(tenantService).update(tenantEntity);
+    verify(tenantService).update(eq(tenantEntity), any());
   }
 
   @Test
@@ -1239,7 +1243,7 @@ class TenantServiceFacadeTest {
     when(tenantService.findTenantById(ID)).thenReturn(Optional.of(tenantEntity));
     when(converter.toEntity(tenantEntity, sanitizedTenantDTO)).thenReturn(tenantEntity);
     givenConsultingTypeReturnsConsultingTypeByTenantId();
-    when(tenantService.update(tenantEntity)).thenReturn(tenantEntity);
+    when(tenantService.update(eq(tenantEntity), any())).thenReturn(tenantEntity);
     when(converter.toMultilingualDTO(tenantEntity)).thenReturn(sanitizedTenantDTO);
 
     // when
@@ -1248,7 +1252,7 @@ class TenantServiceFacadeTest {
     // then
     verify(tenantService, never()).findRestrictedTenantDataById(0L);
     verify(tenantService, never()).findTenantById(0L);
-    verify(tenantService).update(tenantEntity);
+    verify(tenantService).update(eq(tenantEntity), any());
   }
 
   @Test
@@ -1290,7 +1294,7 @@ class TenantServiceFacadeTest {
     when(tenantService.findTenantById(ID)).thenReturn(Optional.of(entity));
     when(converter.toEntity(entity, sanitizedTenantDTO)).thenReturn(entity);
     givenConsultingTypeReturnsConsultingTypeByTenantId();
-    when(tenantService.update(entity)).thenReturn(entity);
+    when(tenantService.update(eq(entity), any())).thenReturn(entity);
     when(converter.toMultilingualDTO(entity)).thenReturn(sanitizedTenantDTO);
   }
 
@@ -1327,7 +1331,7 @@ class TenantServiceFacadeTest {
     claim.put("de", "german claim");
     tenantMultilingualDTO.setContent(new MultilingualContent().claim(claim));
     givenConsultingTypeReturnsConsultingTypeByTenantId();
-    when(tenantService.update(tenantEntity)).thenReturn(tenantEntity);
+    when(tenantService.update(eq(tenantEntity), any())).thenReturn(tenantEntity);
     when(converter.toMultilingualDTO(tenantEntity)).thenReturn(sanitizedTenantDTO);
     // when
     tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
@@ -1335,7 +1339,7 @@ class TenantServiceFacadeTest {
     // then
     verify(tenantService).findTenantById(ID);
     verify(converter).toEntity(tenantEntity, sanitizedTenantDTO);
-    verify(tenantService).update(tenantEntity);
+    verify(tenantService).update(eq(tenantEntity), any());
   }
 
   @Test
@@ -1349,14 +1353,14 @@ class TenantServiceFacadeTest {
     privacy.put("en__meta", "{\"mt\":true,\"src\":\"de\"}");
     tenantMultilingualDTO.setContent(new MultilingualContent().privacy(privacy));
     givenConsultingTypeReturnsConsultingTypeByTenantId();
-    when(tenantService.update(tenantEntity)).thenReturn(tenantEntity);
+    when(tenantService.update(eq(tenantEntity), any())).thenReturn(tenantEntity);
     when(converter.toMultilingualDTO(tenantEntity)).thenReturn(sanitizedTenantDTO);
 
     // when
     tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
 
     // then
-    verify(tenantService).update(tenantEntity);
+    verify(tenantService).update(eq(tenantEntity), any());
   }
 
   @Test
@@ -1381,29 +1385,58 @@ class TenantServiceFacadeTest {
     when(converter.toEntity(
             Mockito.any(TenantEntity.class), Mockito.any(MultilingualTenantDTO.class)))
         .thenReturn(tenantEntity);
-    when(tenantService.update(tenantEntity)).thenReturn(tenantEntity);
+    when(tenantService.update(eq(tenantEntity), any())).thenReturn(tenantEntity);
     when(converter.toMultilingualDTO(tenantEntity)).thenReturn(sanitizedTenantDTO);
-    when(consultingTypePatchDTOConverter.convertToConsultingTypeServiceModel(
-            Mockito.any(ConsultingTypePatchDTO.class)))
+    sanitizedTenantDTO
+        .getSettings()
+        .getExtendedSettings()
+        .languageFormal(false)
+        .welcomeMessage(
+            new com.vi.tenantservice.api.model.WelcomeMessageDTO().sendWelcomeMessage(false));
+    var notifications =
+        new NotificationsDTO()
+            .teamSessions(
+                new TeamSessionsDTO().newMessage(new NewMessageDTO().allTeamConsultants(true)));
+    var stored =
+        new FullConsultingTypeResponseDTO()
+            .id(CONSULTING_TYPE_ID)
+            .languageFormal(true)
+            .isVideoCallAllowed(true)
+            .sendFurtherStepsMessage(false)
+            .welcomeMessage(
+                new WelcomeMessageDTO().sendWelcomeMessage(true).welcomeMessageText("hello"))
+            .notifications(notifications);
+    when(consultingTypeService.getConsultingTypesByTenantId(ID.intValue())).thenReturn(stored);
+    when(consultingTypeService.patchConsultingType(
+            Mockito.eq(ID.intValue()), Mockito.eq(CONSULTING_TYPE_ID), any(), any()))
         .thenReturn(
-            new com.vi.tenantservice.consultingtypeservice.generated.web.model
-                .ConsultingTypePatchDTO());
-
-    tenantEntity.setId(ID);
-    givenConsultingTypeReturnsConsultingTypeByTenantId();
+            new FullConsultingTypeResponseDTO()
+                .id(CONSULTING_TYPE_ID)
+                .languageFormal(false)
+                .welcomeMessage(new WelcomeMessageDTO().sendWelcomeMessage(false)));
     // when
     tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
 
     // then
     verify(tenantService).findTenantById(ID);
     verify(converter).toEntity(tenantEntity, sanitizedTenantDTO);
-    verify(tenantService).update(tenantEntity);
+    verify(tenantService).update(eq(tenantEntity), any());
+    var captor =
+        ArgumentCaptor.forClass(
+            com.vi.tenantservice.consultingtypeservice.generated.web.model.ConsultingTypePatchDTO
+                .class);
     verify(consultingTypeService)
         .patchConsultingType(
-            Mockito.eq(2),
-            Mockito.any(
-                com.vi.tenantservice.consultingtypeservice.generated.web.model
-                    .ConsultingTypePatchDTO.class));
+            Mockito.eq(ID.intValue()), Mockito.eq(CONSULTING_TYPE_ID), captor.capture(), any());
+    var patch = captor.getValue();
+    assertThat(patch.getLanguageFormal()).isFalse();
+    assertThat(patch.getIsVideoCallAllowed()).isTrue();
+    assertThat(patch.getSendFurtherStepsMessage()).isFalse();
+    assertThat(patch.getWelcomeMessage().getSendWelcomeMessage()).isFalse();
+    assertThat(patch.getWelcomeMessage().getWelcomeMessageText()).isEqualTo("hello");
+    assertThat(patch.getNotifications()).isEqualTo(notifications);
+    assertThat(stored.getWelcomeMessage().getSendWelcomeMessage()).isTrue();
+    verify(consultingTypeService).getConsultingTypesByTenantId(ID.intValue());
   }
 
   @Test
@@ -1415,27 +1448,30 @@ class TenantServiceFacadeTest {
     when(converter.toEntity(
             Mockito.any(TenantEntity.class), Mockito.any(MultilingualTenantDTO.class)))
         .thenReturn(tenantEntity);
-    when(tenantService.update(tenantEntity)).thenReturn(tenantEntity);
+    when(tenantService.update(eq(tenantEntity), any())).thenReturn(tenantEntity);
     when(converter.toMultilingualDTO(tenantEntity)).thenReturn(sanitizedTenantDTO);
 
     tenantEntity.setId(ID);
-    givenConsultingTypeReturnsConsultingTypeByTenantId();
-    when(consultingTypePatchDTOConverter.convertConsultingTypePatchDTO(
-            Mockito.any(FullConsultingTypeResponseDTO.class)))
-        .thenReturn(sanitizedTenantDTO.getSettings().getExtendedSettings());
+    sanitizedTenantDTO.getSettings().getExtendedSettings().languageFormal(false);
+    when(consultingTypeService.getConsultingTypesByTenantId(ID.intValue()))
+        .thenReturn(
+            new FullConsultingTypeResponseDTO().id(CONSULTING_TYPE_ID).languageFormal(false));
     // when
     tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
 
     // then
     verify(tenantService).findTenantById(ID);
     verify(converter).toEntity(tenantEntity, sanitizedTenantDTO);
-    verify(tenantService).update(tenantEntity);
+    verify(tenantService).update(eq(tenantEntity), any());
+    verify(consultingTypeService).getConsultingTypesByTenantId(ID.intValue());
     verify(consultingTypeService, never())
         .patchConsultingType(
             Mockito.anyInt(),
+            Mockito.anyInt(),
             Mockito.any(
                 com.vi.tenantservice.consultingtypeservice.generated.web.model
-                    .ConsultingTypePatchDTO.class));
+                    .ConsultingTypePatchDTO.class),
+            any());
   }
 
   @Test
@@ -1464,7 +1500,10 @@ class TenantServiceFacadeTest {
     Mockito.doThrow(AccessDeniedException.class)
         .when(tenantFacadeAuthorisationService)
         .assertUserHasSufficientPermissionsToChangeAttributes(
-            Mockito.any(MultilingualTenantDTO.class), Mockito.any(TenantEntity.class));
+            Mockito.any(MultilingualTenantDTO.class),
+            Mockito.any(TenantEntity.class),
+            Mockito.any(),
+            Mockito.any());
 
     // then
     assertThrows(
@@ -2025,7 +2064,7 @@ class TenantServiceFacadeTest {
     assertThrows(
         TenantBadRequestException.class,
         () -> tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO));
-    verify(tenantService, never()).update(any());
+    verify(tenantService, never()).update(any(), any());
   }
 
   @org.junit.jupiter.params.ParameterizedTest
@@ -2045,7 +2084,7 @@ class TenantServiceFacadeTest {
     assertThrows(
         TenantBadRequestException.class,
         () -> tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO));
-    verify(tenantService, never()).update(any());
+    verify(tenantService, never()).update(any(), any());
   }
 
   @org.junit.jupiter.params.ParameterizedTest
@@ -2056,7 +2095,7 @@ class TenantServiceFacadeTest {
     assertThrows(
         TenantBadRequestException.class,
         () -> tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO));
-    verify(tenantService, never()).update(any());
+    verify(tenantService, never()).update(any(), any());
   }
 
   @Test
@@ -2066,7 +2105,7 @@ class TenantServiceFacadeTest {
     assertThrows(
         TenantBadRequestException.class,
         () -> tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO));
-    verify(tenantService, never()).update(any());
+    verify(tenantService, never()).update(any(), any());
   }
 
   @Test
@@ -2080,7 +2119,7 @@ class TenantServiceFacadeTest {
     assertThrows(
         TenantBadRequestException.class,
         () -> tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO));
-    verify(tenantService, never()).update(any());
+    verify(tenantService, never()).update(any(), any());
   }
 
   @org.junit.jupiter.params.ParameterizedTest

@@ -16,7 +16,7 @@ import com.vi.tenantservice.api.policy.ResolvedPolicyValue;
 import com.vi.tenantservice.api.service.TenantAdminControlsService;
 import com.vi.tenantservice.api.service.TenantPermissionPolicyService;
 import com.vi.tenantservice.api.service.consultingtype.ApplicationSettingsService;
-import com.vi.tenantservice.api.service.consultingtype.ConsultingTypeService;
+import com.vi.tenantservice.applicationsettingsservice.generated.web.model.ApplicationSettingsDTO;
 import com.vi.tenantservice.applicationsettingsservice.generated.web.model.FeatureToggleDTO;
 import com.vi.tenantservice.config.security.AuthorisationService;
 import com.vi.tenantservice.config.security.TaskServiceIdentity;
@@ -24,6 +24,7 @@ import com.vi.tenantservice.config.security.TechnicalServiceIdentity;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,8 +43,6 @@ public class TenantFacadeAuthorisationService {
   private final @NonNull TenantFacadeChangeDetectionService tenantFacadeChangeDetectionService;
 
   private final @NonNull ApplicationSettingsService applicationSettingsService;
-
-  private final @NonNull ConsultingTypeService consultingTypeService;
 
   private final @NonNull TenantAdminControlsService tenantAdminControlsService;
 
@@ -194,10 +193,14 @@ public class TenantFacadeAuthorisationService {
   }
 
   void assertUserHasSufficientPermissionsToChangeAttributes(
-      MultilingualTenantDTO sanitizedTenantDTO, TenantEntity existingTenant) {
+      MultilingualTenantDTO sanitizedTenantDTO,
+      TenantEntity existingTenant,
+      Supplier<Boolean> storedFormOfAddress,
+      Supplier<ApplicationSettingsDTO> settings) {
     assertOperationalStatusChangeAllowed(sanitizedTenantDTO, existingTenant);
     if (hasSingleTenantAccessAuthority()) {
-      assertSingleTenantAdminHasPermissionsToChangeAttributes(sanitizedTenantDTO, existingTenant);
+      assertSingleTenantAdminHasPermissionsToChangeAttributes(
+          sanitizedTenantDTO, existingTenant, storedFormOfAddress);
     }
     List<TenantSetting> changedSettingTypes =
         tenantFacadeChangeDetectionService.determineChangedSettings(
@@ -208,7 +211,13 @@ public class TenantFacadeAuthorisationService {
         tenantFacadeChangeDetectionService.determineChangedContent(
             sanitizedTenantDTO, existingTenant);
     log.info("Detected the following changes in content attributes: " + changedContentTypes);
-    assertUserHasPermissionsToChangeContent(changedContentTypes);
+    // The imprint, privacy policy and terms all require the same legal-content permission.
+    if (!changedContentTypes.isEmpty() && !isAllowedToEditLegalContent(settings)) {
+      logAndThrowTenantAuthorisationException(
+          "User does not have permissions to change content: "
+              + changedContentTypes.getFirst().name(),
+          HttpStatusExceptionReason.NOT_ALLOWED_TO_CHANGE_LEGAL_CONTENT);
+    }
   }
 
   private void assertOperationalStatusChangeAllowed(
@@ -234,35 +243,23 @@ public class TenantFacadeAuthorisationService {
     }
   }
 
-  private void assertUserHasPermissionsToChangeContent(List<TenantContent> changedContentTypes) {
-    if (!changedContentTypes.isEmpty()) {
-      changedContentTypes.forEach(this::assertUserHasPermissionsToChangeContent);
-    }
-  }
-
   private void assertUserHasPermissionsToChangeSettings(List<TenantSetting> changedSettings) {
     if (!changedSettings.isEmpty()) {
-      changedSettings.forEach(this::assertUserHasPermissionsToChangeContent);
-    }
-  }
-
-  private void assertUserHasPermissionsToChangeContent(TenantContent tenantContent) {
-    if (!isAllowedToEditLegalContent()) {
-      String msg = "User does not have permissions to change content: " + tenantContent.name();
-      logAndThrowTenantAuthorisationException(
-          msg, HttpStatusExceptionReason.NOT_ALLOWED_TO_CHANGE_LEGAL_CONTENT);
+      changedSettings.forEach(this::assertUserHasPermissionsToChangeSetting);
     }
   }
 
   private boolean isAllowedToEditLegalContent() {
+    return isAllowedToEditLegalContent(applicationSettingsService::getApplicationSettings);
+  }
+
+  private boolean isAllowedToEditLegalContent(Supplier<ApplicationSettingsDTO> settings) {
     return (authorisationService.hasRole("single-tenant-admin")
-            && singleTenantAdminCanEditLegalTexts())
+            && singleTenantAdminCanEditLegalTexts(settings.get()))
         || authorisationService.hasAuthority(Authority.AuthorityValue.CHANGE_LEGAL_CONTENT);
   }
 
-  private boolean singleTenantAdminCanEditLegalTexts() {
-    var applicationSettings = applicationSettingsService.getApplicationSettings();
-
+  private boolean singleTenantAdminCanEditLegalTexts(ApplicationSettingsDTO applicationSettings) {
     FeatureToggleDTO legalContentChangesBySingleTenantAdminsAllowed =
         applicationSettings.getLegalContentChangesBySingleTenantAdminsAllowed();
 
@@ -275,7 +272,7 @@ public class TenantFacadeAuthorisationService {
     }
   }
 
-  private void assertUserHasPermissionsToChangeContent(TenantSetting tenantSetting) {
+  private void assertUserHasPermissionsToChangeSetting(TenantSetting tenantSetting) {
     if (!userHasAnyRoleOf(tenantSetting.getRolesAuthorisedToChange())) {
       String msg = "User does not have permissions to change setting: " + tenantSetting.name();
       logAndThrowTenantAuthorisationException(
@@ -284,7 +281,9 @@ public class TenantFacadeAuthorisationService {
   }
 
   private void assertSingleTenantAdminHasPermissionsToChangeAttributes(
-      MultilingualTenantDTO sanitizedTenantDTO, TenantEntity existingTenant) {
+      MultilingualTenantDTO sanitizedTenantDTO,
+      TenantEntity existingTenant,
+      Supplier<Boolean> storedFormOfAddress) {
 
     if (!Objects.equals(sanitizedTenantDTO.getSubdomain(), existingTenant.getSubdomain())) {
       logAndThrowTenantAuthorisationException(
@@ -292,7 +291,8 @@ public class TenantFacadeAuthorisationService {
     }
     assertSingleTenantAdminDoesNotTryToChangeLicensingInformation(
         sanitizedTenantDTO, existingTenant);
-    assertSingleTenantAdminMayChangeAppearance(sanitizedTenantDTO, existingTenant);
+    assertSingleTenantAdminMayChangeAppearance(
+        sanitizedTenantDTO, existingTenant, storedFormOfAddress);
   }
 
   /**
@@ -306,13 +306,14 @@ public class TenantFacadeAuthorisationService {
    * out of its own settings.
    */
   private void assertSingleTenantAdminMayChangeAppearance(
-      MultilingualTenantDTO sanitizedTenantDTO, TenantEntity existingTenant) {
+      MultilingualTenantDTO sanitizedTenantDTO,
+      TenantEntity existingTenant,
+      Supplier<Boolean> storedFormOfAddress) {
     if (appearanceChangesAllowedForTenantAdmins(existingTenant.getId())) {
       return;
     }
     List<String> lockedFields =
-        AppearanceLockedFields.changed(
-            sanitizedTenantDTO, existingTenant, () -> storedFormOfAddress(existingTenant.getId()));
+        AppearanceLockedFields.changed(sanitizedTenantDTO, existingTenant, storedFormOfAddress);
     if (lockedFields.isEmpty()) {
       return;
     }
@@ -323,11 +324,6 @@ public class TenantFacadeAuthorisationService {
             + " for tenant with id: "
             + existingTenant.getId(),
         HttpStatusExceptionReason.NOT_ALLOWED_TO_CHANGE_APPEARANCE);
-  }
-
-  private Boolean storedFormOfAddress(Long tenantId) {
-    var consultingType = consultingTypeService.getConsultingTypesByTenantId(tenantId.intValue());
-    return consultingType == null ? null : consultingType.getLanguageFormal();
   }
 
   /**

@@ -112,6 +112,8 @@ import org.springframework.web.server.ResponseStatusException;
 @Slf4j
 @Validated
 public class TenantController implements TenantApi, TenantadminApi {
+  private static final int MAX_TENANTS_PER_PAGE = 10_000;
+
   @org.springframework.beans.factory.annotation.Autowired
   private com.vi.tenantservice.config.security.TaskServiceIdentity taskServiceIdentity;
 
@@ -889,6 +891,10 @@ public class TenantController implements TenantApi, TenantadminApi {
       @Min(1) @Valid Integer perPage,
       @Pattern(regexp = "^(NAME|ID|SUBDOMAIN|BERATERCOUNT)$") @Valid String field,
       @Pattern(regexp = "^(ASC|DESC)$") @Valid String order) {
+    if (perPage > MAX_TENANTS_PER_PAGE) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "perPage exceeds " + MAX_TENANTS_PER_PAGE);
+    }
     var decodedInfix = query.trim();
     var isAscending = order.equalsIgnoreCase("asc");
     var mappedField = tenantDtoMapper.mappedFieldOf(field);

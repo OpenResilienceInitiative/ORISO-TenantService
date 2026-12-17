@@ -86,11 +86,14 @@ paths:
             minimum: 1
         - name: perPage
           in: query
-          description: Number of items returned per page
+          description: >-
+            Request 1 to 10000 tenants per page. The default is 10. Values outside
+            this range return HTTP 400. Equal sort values use tenant ID in the same direction.
           schema:
             type: integer
             default: 10
             minimum: 1
+            x-server-maximum: 10000
         - name: field
           in: query
           description: field to sort by
@@ -115,7 +118,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/TenantsSearchResultDTO'
         400:
-          description: BAD REQUEST - invalid/incomplete request or body object
+          description: Invalid search parameters, including perPage outside 1 to 10000
         401:
           description: UNAUTHORIZED - no/invalid role/authorization
         500:
@@ -816,6 +819,10 @@ paths:
         - tenant-controller
       summary: 'Updates a tenant [Authorization: Role: tenant-admin or single-tenant-admin]'
       operationId: updateTenant
+      description: >-
+        Omitted extended settings retain the current consulting type values. A successful
+        write returns the confirmed consulting settings. If a remote write has an unknown
+        outcome, reload the tenant and check those values before retrying.
       parameters:
         - name: id
           in: path
@@ -851,8 +858,9 @@ paths:
           description: INTERNAL SERVER ERROR - server encountered unexpected condition
         502:
           description: >-
-            ConsultingTypeService did not confirm the update. TenantService rolled back its
-            changes. Check the current consulting settings before retrying.
+            ConsultingTypeService did not supply a usable result. TenantService rolled back
+            its local changes. If X-Reason reports an unknown outcome, the remote write may
+            already have committed. Check the current consulting settings before retrying.
           headers:
             X-Reason:
               description: The outcome of the consulting settings write is unknown.

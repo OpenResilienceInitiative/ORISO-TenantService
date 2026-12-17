@@ -4,8 +4,8 @@ import static com.vi.tenantservice.api.util.JsonConverter.convertFromJson;
 import static com.vi.tenantservice.api.util.JsonConverter.convertToJson;
 import static java.util.Objects.nonNull;
 import static org.apache.commons.collections4.ListUtils.emptyIfNull;
-import static org.springframework.util.ObjectUtils.nullSafeEquals;
 
+import com.google.common.base.Suppliers;
 import com.google.common.collect.Lists;
 import com.vi.tenantservice.api.authorisation.Authority.AuthorityValue;
 import com.vi.tenantservice.api.converter.AvatarSetFields;
@@ -90,6 +90,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -692,52 +694,56 @@ public class TenantServiceFacade {
       // A request may already hold an old instance. Locking alone does not reread its fields.
       // Refresh before applying metadata so an omitted status keeps the latest committed value.
       entityManager.refresh(tenantById.get(), jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+      settingsTelemetry.trackWriteLockUntilCompletion();
       return updateExistingTenant(sanitizedTenantDTO, tenantById.get());
     } else {
       throw new TenantNotFoundException("Tenant with given id could not be found : " + id);
     }
   }
 
-  private Optional<FullConsultingTypeResponseDTO> updateExtendedSettingsAsConsultingType(
-      MultilingualTenantDTO sanitizedTenantDTO, Long tenantId) {
-    FullConsultingTypeResponseDTO consultingTypesByTenantId =
-        consultingTypeService.getConsultingTypesByTenantId(tenantId.intValue());
-
-    if (sanitizedTenantDTO.getSettings() != null
-        && sanitizedTenantDTO.getSettings().getExtendedSettings() != null) {
-      if (consultingTypesByTenantId == null) {
-        // A-W3: Träger created without a default consulting type have nowhere to store these
-        // settings. Create it on the first save that carries a value, instead of failing.
-        if (!hasAnyExtendedSetting(sanitizedTenantDTO.getSettings().getExtendedSettings())) {
-          return Optional.empty();
-        }
-        log.info(
-            "Creating the missing consulting type of tenant {} to store its settings", tenantId);
-        consultingTypesByTenantId = createMissingConsultingType(tenantId);
-        if (consultingTypesByTenantId == null) {
-          consultingTypesByTenantId =
-              consultingTypeService.getConsultingTypesByTenantId(tenantId.intValue());
-        }
-        if (consultingTypesByTenantId == null) {
-          // The upstream did not confirm a consulting type we could store the settings in.
-          throw new ConsultingSettingsOutcomeUnknownException(
-              new IllegalStateException(
-                  "Consulting type of tenant " + tenantId + " not found after creating it"));
-        }
+  private FullConsultingTypeResponseDTO updateExtendedSettingsAsConsultingType(
+      Long tenantId, FullConsultingTypeResponseDTO current, ConsultingTypePatchDTO requested) {
+    var changes = consultingTypePatchDTOConverter.changes(current, requested);
+    if (changes.isEmpty()) {
+      // A lookup that returned no type is a complete answer too.
+      return current;
+    }
+    if (current == null) {
+      // A-W3: create a missing type only when the request actually supplies settings.
+      current = createMissingConsultingType(tenantId);
+      if (current == null) {
+        current = readAfterUnconfirmedResponse(tenantId);
       }
-      if (extendedTenantSettingsChanged(
-          consultingTypesByTenantId, sanitizedTenantDTO.getSettings().getExtendedSettings())) {
-        return Optional.ofNullable(
-            consultingTypeService.patchConsultingType(
-                consultingTypesByTenantId.getId(),
-                consultingTypePatchDTOConverter.convertToConsultingTypeServiceModel(
-                    sanitizedTenantDTO.getSettings().getExtendedSettings())));
-      } else {
-        log.debug(
-            "Skipping consulting types update during tenant update, these settings did not change");
+      ConsultingTypeService.requireMatchingWriteResult(Math.toIntExact(tenantId), current, null);
+      changes = consultingTypePatchDTOConverter.changes(current, requested);
+      if (changes.isEmpty()) {
+        return current;
       }
     }
-    return Optional.empty();
+    // Compare submitted fields only. CTS fills in defaults for absent notifications and welcome
+    // messages. Apply the same check to an immediate reply and to a 204 readback.
+    Predicate<FullConsultingTypeResponseDTO> confirmsSettings =
+        response -> consultingTypePatchDTOConverter.changes(response, requested).isEmpty();
+    var saved =
+        consultingTypeService.patchConsultingType(
+            Math.toIntExact(tenantId), current.getId(), changes.orElseThrow(), confirmsSettings);
+    if (saved != null) {
+      return saved;
+    }
+
+    // Some upstream versions return 204. Reconcile once, never retry a write here.
+    var readBack = readAfterUnconfirmedResponse(tenantId);
+    ConsultingTypeService.requireMatchingPatchResult(
+        Math.toIntExact(tenantId), current.getId(), readBack, confirmsSettings);
+    return readBack;
+  }
+
+  private FullConsultingTypeResponseDTO readAfterUnconfirmedResponse(Long tenantId) {
+    try {
+      return consultingTypeService.getConsultingTypesByTenantId(Math.toIntExact(tenantId));
+    } catch (RestClientException | ResponseStatusException e) {
+      throw new ConsultingSettingsOutcomeUnknownException(e);
+    }
   }
 
   /**
@@ -757,29 +763,15 @@ public class TenantServiceFacade {
     }
   }
 
-  private static boolean hasAnyExtendedSetting(ConsultingTypePatchDTO extendedSettings) {
-    var welcomeMessage = extendedSettings.getWelcomeMessage();
-    return extendedSettings.getLanguageFormal() != null
-        || extendedSettings.getIsVideoCallAllowed() != null
-        || extendedSettings.getSendFurtherStepsMessage() != null
-        || extendedSettings.getNotifications() != null
-        || (welcomeMessage != null
-            && (welcomeMessage.getSendWelcomeMessage() != null
-                || welcomeMessage.getWelcomeMessageText() != null));
-  }
-
-  private boolean extendedTenantSettingsChanged(
-      FullConsultingTypeResponseDTO consultingTypesByTenantId,
-      ConsultingTypePatchDTO newExtendedTenantSettings) {
-    ConsultingTypePatchDTO existingExtendedTenantSettings =
-        consultingTypePatchDTOConverter.convertConsultingTypePatchDTO(consultingTypesByTenantId);
-    return !nullSafeEquals(newExtendedTenantSettings, existingExtendedTenantSettings);
-  }
-
   private MultilingualTenantDTO updateExistingTenant(
       MultilingualTenantDTO sanitizedTenantDTO, TenantEntity existingTenantEntity) {
     subdomainValidator.validateOnUpdate(
         sanitizedTenantDTO.getSubdomain(), existingTenantEntity.getSubdomain());
+    // One snapshot for this save. The legal permission, inherited branding and subdomain
+    // validation must agree, even if application settings change between requests.
+    var settings = Suppliers.memoize(applicationSettingsService::getApplicationSettings);
+    Supplier<String> mainSubdomain =
+        () -> settings.get().getMainTenantSubdomainForSingleDomainMultitenancy().getValue();
     // Before the permission check: branding the form merely echoed from the platform is no change.
     // Only a submitted theme can echo platform branding; metadata-only updates never read tenant 0.
     if (existingTenantEntity.getId() != TECHNICAL_TENANT_ID
@@ -793,14 +785,25 @@ public class TenantServiceFacade {
       inheritedBrandingEchoStripper.stripInheritedColours(
           sanitizedTenantDTO.getTheming(),
           existingTenantEntity,
-          getPlatformTheming(translationService.getCurrentLanguageContext()));
+          getPlatformTheming(translationService.getCurrentLanguageContext(), mainSubdomain));
     }
     // ORISO-Admin#1527: on every update path, an avatar set the client left out keeps its stored
     // value (an older Admin never sends them). After the echo stripping, so an inherited echo
     // still reads as unset; before the permission check, so a kept value is no change.
     AvatarSetFields.keepOmitted(sanitizedTenantDTO.getTheming(), existingTenantEntity);
+    var tenantId = existingTenantEntity.getId();
+    // Per save only. Authorization sometimes needs the value first. Guava also memoizes null.
+    var current =
+        Suppliers.memoize(
+            () -> consultingTypeService.getConsultingTypesByTenantId(Math.toIntExact(tenantId)));
     tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-        sanitizedTenantDTO, existingTenantEntity);
+        sanitizedTenantDTO,
+        existingTenantEntity,
+        () ->
+            Optional.ofNullable(current.get())
+                .map(FullConsultingTypeResponseDTO::getLanguageFormal)
+                .orElse(null),
+        settings);
     settingsTelemetry.recordSave();
     tenantFacadeDependentSettingsOverrideService.overrideDependentSettingsOnUpdate(
         sanitizedTenantDTO, existingTenantEntity);
@@ -824,9 +827,14 @@ public class TenantServiceFacade {
     var entityToSave = updatedEntity;
     updatedEntity =
         tenantLegalVersionService.saveRecordingPublications(
-            publishedBefore, () -> tenantService.update(entityToSave));
+            publishedBefore, () -> tenantService.update(entityToSave, mainSubdomain));
     var confirmedConsultingType =
-        updateExtendedSettingsAsConsultingType(sanitizedTenantDTO, existingTenantEntity.getId());
+        updateExtendedSettingsAsConsultingType(
+            tenantId,
+            current.get(),
+            sanitizedTenantDTO.getSettings() == null
+                ? null
+                : sanitizedTenantDTO.getSettings().getExtendedSettings());
     log.info("Tenant with id {} updated", existingTenantEntity.getId());
     return getConvertedAndEnrichedTenant(updatedEntity, confirmedConsultingType);
   }
@@ -1138,20 +1146,16 @@ public class TenantServiceFacade {
   }
 
   private MultilingualTenantDTO getConvertedAndEnrichedTenant(TenantData tenantEntity) {
-    return getConvertedAndEnrichedTenant(tenantEntity, Optional.empty());
+    return getConvertedAndEnrichedTenant(
+        tenantEntity,
+        consultingTypeService.getConsultingTypesByTenantId(Math.toIntExact(tenantEntity.getId())));
   }
 
   private MultilingualTenantDTO getConvertedAndEnrichedTenant(
-      TenantData tenantEntity, Optional<FullConsultingTypeResponseDTO> confirmedConsultingType) {
+      TenantData tenantEntity, FullConsultingTypeResponseDTO consultingType) {
     var multilingualTenantDTO = tenantConverter.toMultilingualDTO(tenantEntity);
     tenantAdminControlsService.enrichTenantDtoWithTenantAdminControls(multilingualTenantDTO);
     enrichWithAdminDataIfSuperadmin(multilingualTenantDTO);
-    // A confirmed PATCH already has the same response shape as the readback.
-    var consultingType =
-        confirmedConsultingType.orElseGet(
-            () ->
-                consultingTypeService.getConsultingTypesByTenantId(
-                    tenantEntity.getId().intValue()));
     enrichWithConsultingTypeSettings(multilingualTenantDTO, consultingType);
     return multilingualTenantDTO;
   }
@@ -1484,6 +1488,12 @@ public class TenantServiceFacade {
    * so mail keeps its neutral black default (#328, decision 1).
    */
   private Theming getPlatformTheming(String lang) {
+    // Public reads can fall back to technical branding. A single-domain save needs the main
+    // subdomain for validation and must not retry a failed lookup under different settings.
+    return getPlatformTheming(lang, this::readMainTenantSubdomain);
+  }
+
+  private Theming getPlatformTheming(String lang, Supplier<String> mainSubdomain) {
     Theming technical =
         tenantService
             .findRestrictedTenantDataById((long) TECHNICAL_TENANT_ID)
@@ -1492,7 +1502,7 @@ public class TenantServiceFacade {
     if (technical != null && hasAllImagesAndColours(technical)) {
       return technical;
     }
-    Theming mainTenantBranding = getMainTenantBranding(lang);
+    Theming mainTenantBranding = getMainTenantBranding(lang, mainSubdomain);
     if (mainTenantBranding == null) {
       return technical;
     }
@@ -1515,7 +1525,7 @@ public class TenantServiceFacade {
    * colour, login effect or assistant: these are what Admin → Appearance shows as platform
    * branding. Best effort -- an unreachable settings service must not break a public tenant lookup.
    */
-  private Theming getMainTenantBranding(String lang) {
+  private Theming getMainTenantBranding(String lang, Supplier<String> mainSubdomain) {
     if (!multitenancyWithSingleDomain) {
       return null;
     }
@@ -1524,7 +1534,7 @@ public class TenantServiceFacade {
     if (ttlNanos > 0 && cached != null && System.nanoTime() - cached.loadedAtNanos() < ttlNanos) {
       return cached.images();
     }
-    String mainTenantSubdomain = readMainTenantSubdomain();
+    String mainTenantSubdomain = mainSubdomain.get();
     if (mainTenantSubdomain == SETTINGS_UNAVAILABLE) {
       // Not cached: an outage must not hide the main tenant's branding for a whole TTL, and a
       // Träger save in that window would keep an echoed colour as its own.
@@ -1735,7 +1745,10 @@ public class TenantServiceFacade {
   public Map<String, Object> findTenantsExceptTechnicalByInfix(
       String infix, int pageNumber, Integer pageSize, String fieldName, boolean isAscending) {
     var direction = isAscending ? Direction.ASC : Direction.DESC;
-    var pageRequest = PageRequest.of(pageNumber, pageSize, direction, fieldName);
+    var pageRequest =
+        "id".equals(fieldName)
+            ? PageRequest.of(pageNumber, pageSize, direction, "id")
+            : PageRequest.of(pageNumber, pageSize, direction, fieldName, "id");
     var tokens = TenantSearchText.tokens(infix);
     var tenantRestriction = tenantFacadeAuthorisationService.tenantRestrictionForSearch();
     boolean mayBatchEmails =

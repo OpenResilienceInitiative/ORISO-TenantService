@@ -71,6 +71,7 @@ class TenantServiceTest {
     tenantService.create(tenantEntity);
     // then
     verify(tenantRepository).save(tenantEntity);
+    verify(applicationSettingsService).getApplicationSettings();
     verifyNoMoreInteractions(tenantRepository);
     assertThat(tenantEntity.getCreateDate()).isNotNull();
     assertThat(tenantEntity.getSubdomain()).isEmpty();
@@ -134,6 +135,7 @@ class TenantServiceTest {
 
     // then
     verify(tenantRepository).save(tenantEntity);
+    verify(applicationSettingsService, never()).getApplicationSettings();
     verify(tenantRepository).findIdBySubdomain(tenantEntity.getSubdomain());
     assertThat(tenantEntity.getUpdateDate()).isNotNull();
     assertThat(tenantEntity.getUpdateDate()).isNotEqualTo(previousUpdateDate);
@@ -155,6 +157,8 @@ class TenantServiceTest {
 
     // then
     verify(tenantRepository).save(tenantEntity);
+    verify(applicationSettingsService).getApplicationSettings();
+    assertThat(tenantEntity.getSubdomain()).isEmpty();
     verifyNoMoreInteractions(tenantRepository);
     assertThat(tenantEntity.getUpdateDate()).isNotNull();
     assertThat(tenantEntity.getUpdateDate()).isNotEqualTo(previousUpdateDate);

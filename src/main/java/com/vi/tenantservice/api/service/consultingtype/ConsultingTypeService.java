@@ -16,12 +16,14 @@ import java.io.InputStream;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.util.Optional;
+import java.util.function.Predicate;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.ResourceAccessException;
@@ -107,7 +109,11 @@ public class ConsultingTypeService {
   }
 
   public FullConsultingTypeResponseDTO patchConsultingType(
-      Integer id, ConsultingTypePatchDTO consultingTypeDTO) throws RestClientException {
+      Integer tenantId,
+      Integer id,
+      ConsultingTypePatchDTO consultingTypeDTO,
+      Predicate<FullConsultingTypeResponseDTO> confirmsSettings)
+      throws RestClientException {
     var consultingTypeControllerApi =
         consultingTypeServiceApiControllerFactory.createControllerApi();
     addDefaultHeaders(consultingTypeControllerApi.getApiClient());
@@ -123,6 +129,12 @@ public class ConsultingTypeService {
     var outcome = Outcome.OTHER;
     try {
       var result = consultingTypeControllerApi.patchConsultingType(id, consultingTypeDTO);
+      if (result == null) {
+        outcome = Outcome.EMPTY_RESPONSE;
+        return null;
+      }
+      outcome = Outcome.INVALID_RESPONSE;
+      requireMatchingPatchResult(tenantId, id, result, confirmsSettings);
       outcome = Outcome.CONFIRMED;
       return result;
     } catch (ResponseStatusException e) {
@@ -136,8 +148,7 @@ public class ConsultingTypeService {
       }
       throw e;
     } catch (RestClientException e) {
-      if (e instanceof UnknownContentTypeException
-          || e.getCause() instanceof HttpMessageNotReadableException) {
+      if (unreadableResponse(e)) {
         outcome = Outcome.INVALID_RESPONSE;
         throw new ConsultingSettingsOutcomeUnknownException(e);
       }
@@ -159,11 +170,62 @@ public class ConsultingTypeService {
         consultingTypeServiceApiControllerFactory.createControllerApi();
     addDefaultHeaders(consultingTypeControllerApi.getApiClient());
     try {
-      return consultingTypeControllerApi.getFullConsultingTypeByTenantId(tenantId);
+      var response =
+          consultingTypeControllerApi.getFullConsultingTypeByTenantIdWithHttpInfo(tenantId);
+      // Only a deliberate 204 permits a subsequent create. A broken 200 is not evidence of absence.
+      if (response.getStatusCode().value() == HttpStatus.NO_CONTENT.value()) {
+        return null;
+      }
+      var result = response.getBody();
+      if (response.getStatusCode().value() != HttpStatus.OK.value()
+          || result == null
+          || result.getId() == null
+          || !belongsToTenant(tenantId, result)) {
+        throw new ResponseStatusException(
+            HttpStatus.BAD_GATEWAY, "Invalid consulting type response for tenant");
+      }
+      return result;
     } catch (RestClientException e) {
+      if (unreadableResponse(e)) {
+        throw new ResponseStatusException(
+            HttpStatus.BAD_GATEWAY, "Unreadable consulting type response", e);
+      }
       log.error("Error while getting consulting types for tenant {}", tenantId, e);
       throw e;
     }
+  }
+
+  private static boolean unreadableResponse(RestClientException exception) {
+    return exception instanceof UnknownContentTypeException
+        || exception.contains(HttpMessageNotReadableException.class);
+  }
+
+  public static void requireMatchingPatchResult(
+      Integer tenantId,
+      Integer expectedId,
+      FullConsultingTypeResponseDTO type,
+      Predicate<FullConsultingTypeResponseDTO> confirmsSettings) {
+    requireMatchingWriteResult(tenantId, type, expectedId);
+    if (!confirmsSettings.test(type)) {
+      throw new ConsultingSettingsOutcomeUnknownException(
+          new IllegalStateException("The response did not confirm the requested settings"));
+    }
+  }
+
+  public static void requireMatchingWriteResult(
+      Integer tenantId, FullConsultingTypeResponseDTO type, Integer expectedId) {
+    if (type == null
+        || type.getId() == null
+        || (expectedId != null && !expectedId.equals(type.getId()))
+        || !belongsToTenant(tenantId, type)) {
+      throw new ConsultingSettingsOutcomeUnknownException(
+          new IllegalStateException("The response did not identify this tenant's consulting type"));
+    }
+  }
+
+  private static boolean belongsToTenant(Integer tenantId, FullConsultingTypeResponseDTO type) {
+    // Older CTS responses omit tenantId. An explicit, contradictory value is never safe to use.
+    return type.getTenantId() == null || type.getTenantId().equals(tenantId);
   }
 
   private void addDefaultHeaders(

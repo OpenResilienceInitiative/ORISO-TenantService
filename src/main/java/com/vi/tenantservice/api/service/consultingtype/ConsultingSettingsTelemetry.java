@@ -9,6 +9,8 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Component
 @Slf4j
@@ -18,6 +20,7 @@ public class ConsultingSettingsTelemetry {
 
   enum Outcome {
     CONFIRMED,
+    EMPTY_RESPONSE,
     REFUSED,
     TIMEOUT,
     TRANSPORT_ERROR,
@@ -32,6 +35,7 @@ public class ConsultingSettingsTelemetry {
 
   private final MeterRegistry registry;
   private final Counter saves;
+  private final Timer writeLock;
   private final EnumMap<Outcome, Timer> attempts = new EnumMap<>(Outcome.class);
 
   public ConsultingSettingsTelemetry(MeterRegistry registry) {
@@ -39,6 +43,11 @@ public class ConsultingSettingsTelemetry {
     saves =
         Counter.builder("oriso.tenant.settings.save")
             .description("Tenant settings save requests after authorisation checks")
+            .register(registry);
+    writeLock =
+        Timer.builder("oriso.tenant.settings.write.lock")
+            .description(
+                "Tenant settings row refresh to transaction completion, including rollbacks")
             .register(registry);
     for (var outcome : Outcome.values()) {
       attempts.put(
@@ -53,6 +62,18 @@ public class ConsultingSettingsTelemetry {
 
   public void recordSave() {
     saves.increment();
+  }
+
+  /** Start after the locking refresh so that time spent waiting for the row is excluded. */
+  public void trackWriteLockUntilCompletion() {
+    var sample = Timer.start(registry);
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCompletion(int status) {
+            sample.stop(writeLock);
+          }
+        });
   }
 
   PatchAttempt startPatch() {

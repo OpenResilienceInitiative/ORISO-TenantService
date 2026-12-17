@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -64,21 +65,19 @@ public class TenantService {
    */
   @Transactional
   public TenantEntity create(TenantEntity tenantEntity, String tenantIdReservationToken) {
-    validateTenant(tenantEntity);
-    overrideSubdomainIfNeededForSingleDomainMultitenancy(tenantEntity);
+    validateAndApplySubdomain(tenantEntity, this::getMainTenantSubdomain);
     setCreateAndUpdateDate(tenantEntity);
     tenantIdAllocationService.assignIdForNewTenant(tenantEntity, tenantIdReservationToken);
     return tenantRepository.save(tenantEntity);
   }
 
-  private boolean shouldOverrideSubdomain(TenantEntity tenantEntity, String mainTenantSubdomain) {
-    return tenantEntity.getSubdomain() == null
-        || !tenantEntity.getSubdomain().equals(mainTenantSubdomain);
-  }
-
-  private void overrideSubdomainIfNeededForSingleDomainMultitenancy(TenantEntity tenantEntity) {
-    if (multitenancyWithSingleDomain
-        && shouldOverrideSubdomain(tenantEntity, getMainTenantSubdomain())) {
+  private void validateAndApplySubdomain(
+      TenantEntity tenantEntity, Supplier<String> mainSubdomain) {
+    // Only the main tenant has a subdomain in single-domain mode. Decide whether to validate
+    // or clear it from the same lookup. A multi-domain installation needs no settings read.
+    if (!multitenancyWithSingleDomain || mainSubdomain.get().equals(tenantEntity.getSubdomain())) {
+      validateTenantSubdomainDoesNotExist(tenantEntity);
+    } else {
       tenantEntity.setSubdomain(StringUtils.EMPTY);
     }
   }
@@ -170,12 +169,15 @@ public class TenantService {
   }
 
   public TenantEntity update(TenantEntity tenantEntity) {
+    return update(tenantEntity, this::getMainTenantSubdomain);
+  }
+
+  public TenantEntity update(TenantEntity tenantEntity, Supplier<String> mainSubdomain) {
     // The edit form can carry "active" as well: a Träger in deletion must stay off (#1525).
     if (tenantEntity.getDeleteDate() != null && Boolean.TRUE.equals(tenantEntity.getActive())) {
       throw new TenantValidationException(TENANT_MARKED_FOR_DELETION);
     }
-    validateTenant(tenantEntity);
-    overrideSubdomainIfNeededForSingleDomainMultitenancy(tenantEntity);
+    validateAndApplySubdomain(tenantEntity, mainSubdomain);
     tenantEntity.setUpdateDate(LocalDateTime.now(ZoneOffset.UTC));
     return tenantRepository.save(tenantEntity);
   }
@@ -195,13 +197,6 @@ public class TenantService {
           tenant.setUpdateDate(updateDate);
         });
     tenantRepository.saveAll(tenants);
-  }
-
-  private void validateTenant(TenantEntity tenantEntity) {
-    if (!multitenancyWithSingleDomain
-        || getMainTenantSubdomain().equals(tenantEntity.getSubdomain())) {
-      validateTenantSubdomainDoesNotExist(tenantEntity);
-    }
   }
 
   public Optional<TenantEntity> findTenantById(Long id) {

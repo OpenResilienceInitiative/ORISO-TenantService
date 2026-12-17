@@ -89,6 +89,12 @@ class OrganisationAdminEditingLockIT {
     // The Träger's form of address lives in the consulting type: informal today.
     when(consultingTypeService.getConsultingTypesByTenantId((int) TENANT))
         .thenReturn(new FullConsultingTypeResponseDTO().id(7).languageFormal(false));
+    when(consultingTypeService.patchConsultingType(
+            org.mockito.Mockito.eq((int) TENANT),
+            org.mockito.Mockito.eq(7),
+            org.mockito.Mockito.any(),
+            org.mockito.Mockito.any()))
+        .thenReturn(new FullConsultingTypeResponseDTO().id(7).languageFormal(true));
     setEditingAllowedForOrganisationAdmins(true);
     storeAssetsTheSanitiserAccepts();
   }
@@ -159,7 +165,13 @@ class OrganisationAdminEditingLockIT {
     languages(whole, "de");
     whole.withObject("/settings/extendedSettings").put("languageFormal", false);
 
-    save(traeger(), whole).andExpect(status().isOk());
+    org.mockito.Mockito.clearInvocations(consultingTypeService);
+    save(traeger(), whole)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.extendedSettings.languageFormal").value(false));
+
+    org.mockito.Mockito.verify(consultingTypeService).getConsultingTypesByTenantId((int) TENANT);
+    org.mockito.Mockito.verifyNoMoreInteractions(consultingTypeService);
   }
 
   @Test

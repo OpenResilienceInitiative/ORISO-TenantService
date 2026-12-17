@@ -3,6 +3,9 @@ package com.vi.tenantservice.api.converter;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.vi.tenantservice.api.model.ConsultingTypePatchDTO;
+import com.vi.tenantservice.api.model.NewMessageDTO;
+import com.vi.tenantservice.api.model.NotificationsDTO;
+import com.vi.tenantservice.api.model.TeamSessionsDTO;
 import com.vi.tenantservice.consultingtypeservice.generated.web.model.FullConsultingTypeResponseDTO;
 import com.vi.tenantservice.consultingtypeservice.generated.web.model.WelcomeMessageDTO;
 import org.jeasy.random.EasyRandom;
@@ -69,6 +72,28 @@ class ConsultingTypePatchDTOConverterTest {
   }
 
   @Test
+  void emptyNestedObjectsCarryNoChangesAndAnExplicitFalseIsPreserved() {
+    var requested =
+        new ConsultingTypePatchDTO()
+            .welcomeMessage(new com.vi.tenantservice.api.model.WelcomeMessageDTO())
+            .notifications(
+                new NotificationsDTO()
+                    .teamSessions(new TeamSessionsDTO().newMessage(new NewMessageDTO())));
+    assertThat(consultingTypePatchDTOConverter.changes(null, requested)).isEmpty();
+
+    requested.getNotifications().getTeamSessions().getNewMessage().setAllTeamConsultants(false);
+    var patch = consultingTypePatchDTOConverter.changes(null, requested).orElseThrow();
+    assertThat(patch.getNotifications().getTeamSessions().getNewMessage().getAllTeamConsultants())
+        .isFalse();
+    assertThat(patch.getWelcomeMessage()).isNull();
+    var saved = new FullConsultingTypeResponseDTO().notifications(patch.getNotifications());
+    assertThat(consultingTypePatchDTOConverter.changes(saved, requested)).isEmpty();
+    assertThat(
+            consultingTypePatchDTOConverter.convertConsultingTypePatchDTO(saved).getNotifications())
+        .isEqualTo(requested.getNotifications());
+  }
+
+  @Test
   void convertToConsultingTypeServiceModel_Should_ConvertAllSettings() {
 
     // given
@@ -79,6 +104,9 @@ class ConsultingTypePatchDTOConverterTest {
         consultingTypePatchDTOConverter.convertToConsultingTypeServiceModel(source);
 
     // then
+    assertThat(target.getNotifications())
+        .usingRecursiveComparison()
+        .isEqualTo(source.getNotifications());
     assertThat(target.getLanguageFormal()).isEqualTo(source.getLanguageFormal());
     assertThat(target.getWelcomeMessage().getSendWelcomeMessage())
         .isEqualTo(source.getWelcomeMessage().getSendWelcomeMessage());
