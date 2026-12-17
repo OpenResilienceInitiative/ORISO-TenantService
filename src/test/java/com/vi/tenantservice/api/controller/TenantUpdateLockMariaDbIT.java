@@ -11,6 +11,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.vi.tenantservice.TenantServiceApplication;
 import com.vi.tenantservice.api.authorisation.RoleAuthorizationAuthorityMapper;
+import com.vi.tenantservice.api.exception.TenantIdAllocationConflictException;
+import com.vi.tenantservice.api.model.TenantEntity;
+import com.vi.tenantservice.api.service.TenantIdAllocationService;
 import com.vi.tenantservice.api.service.consultingtype.ApplicationSettingsService;
 import com.vi.tenantservice.api.service.consultingtype.ConsultingTypeService;
 import com.vi.tenantservice.api.service.consultingtype.UserAdminService;
@@ -34,6 +37,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.MariaDBContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -65,6 +70,8 @@ class TenantUpdateLockMariaDbIT {
     registry.add("spring.datasource.password", DATABASE::getPassword);
   }
 
+  @Autowired private TenantIdAllocationService allocation;
+  @Autowired private PlatformTransactionManager transactions;
   @Autowired private MockMvc mvc;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private DataSource dataSource;
@@ -74,14 +81,53 @@ class TenantUpdateLockMariaDbIT {
   @MockitoBean private UserAdminService userAdmin;
 
   @Test
+  void assignmentProofRequiresCommittedProvisioningOnTheMigratedDatabase() {
+    var id = 7200L;
+    var proof = allocation.reserve(id, "fixture").getToken();
+    var transaction = new TransactionTemplate(transactions);
+    transaction.executeWithoutResult(
+        status -> {
+          allocation.assignIdForNewTenant(TenantEntity.builder().id(id).build(), proof);
+          insertTenant(id);
+        });
+
+    assertThat(allocation.hasMatchingAssignment(id, proof)).isFalse();
+    assertThat(allocation.hasMatchingOpenReservation(id, proof)).isFalse();
+    assertThat(allocation.release(id)).isFalse();
+    assertThatThrownBy(() -> allocation.confirmAssignment(id, "another-proof"))
+        .isInstanceOf(TenantIdAllocationConflictException.class);
+    transaction.executeWithoutResult(
+        status -> {
+          allocation.confirmAssignment(id, proof);
+          status.setRollbackOnly();
+        });
+    assertThat(allocation.hasMatchingAssignment(id, proof)).isFalse();
+
+    allocation.confirmAssignment(id, proof);
+    assertThat(allocation.hasMatchingAssignment(id, proof)).isTrue();
+  }
+
+  @Test
+  void olderAssignmentsRemainValidWhenTheWriterDoesNotKnowTheColumn() {
+    insertTenant(7201L);
+    jdbc.update(
+        "INSERT INTO tenant_id_reservation(tenant_id,status,token) VALUES (7201,'ASSIGNED','previous')");
+    assertThat(allocation.hasMatchingAssignment(7201L, "previous")).isTrue();
+  }
+
+  private void insertTenant(long id) {
+    jdbc.update(
+        "INSERT INTO tenant(id,name,subdomain,create_date,update_date,active,settings)"
+            + " VALUES(?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,TRUE,'{}')",
+        id,
+        "Test tenant",
+        "tenant-" + id);
+  }
+
+  @Test
   void metadataSaveHoldsOnlyTheEditedTenantAcrossOneRemoteRead() throws Exception {
     for (long id : List.of(7100L, 7101L)) {
-      jdbc.update(
-          "INSERT INTO tenant(id,name,subdomain,create_date,update_date,active,settings)"
-              + " VALUES(?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,TRUE,'{}')",
-          id,
-          "Test tenant",
-          "tenant-" + id);
+      insertTenant(id);
     }
     var duringRead = new AtomicLong();
     try (var competingWriter = dataSource.getConnection()) {

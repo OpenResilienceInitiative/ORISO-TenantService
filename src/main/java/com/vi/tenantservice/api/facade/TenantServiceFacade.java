@@ -15,7 +15,6 @@ import com.vi.tenantservice.api.converter.EffectiveThemingApplier;
 import com.vi.tenantservice.api.converter.InheritedBrandingEchoStripper;
 import com.vi.tenantservice.api.converter.TenantConverter;
 import com.vi.tenantservice.api.exception.ConsultingSettingsOutcomeUnknownException;
-import com.vi.tenantservice.api.exception.ConsultingTypeCreationException;
 import com.vi.tenantservice.api.exception.TenantBadRequestException;
 import com.vi.tenantservice.api.exception.TenantIdAllocationConflictException;
 import com.vi.tenantservice.api.exception.TenantIdAllocationExhaustedException;
@@ -221,20 +220,12 @@ public class TenantServiceFacade {
     entity.setApproved(
         reservationToken == null || tenantFacadeAuthorisationService.isPlatformAdministrator());
     TenantEntity createdTenant = createWithIdAllocationRetry(entity, reservationToken);
-    try {
-      createDefaultConsultingTypeSettings(createdTenant);
-    } catch (com.vi.tenantservice.config.security.TenantCreationContext.IssuanceException ex) {
-      performRollback(createdTenant, reservationToken);
-      throw ex;
-    } catch (ConsultingTypeCreationException ex) {
-      performRollback(createdTenant, reservationToken);
-      log.error(
-          "Error while creating consulting types for tenant with id {}", createdTenant.getId(), ex);
-      throw new TenantBadRequestException(
-          "Error while creating consulting types for tenant with id " + createdTenant.getId());
-    }
+    createDefaultConsultingTypeSettings(createdTenant, reservationToken);
     recordOnboardingDpaAcceptance(
         createdTenant, tenantDTO.getOnboardingDpaAcceptance(), reservationToken);
+    if (reservationToken != null) {
+      tenantIdAllocationService.confirmAssignment(createdTenant.getId(), reservationToken);
+    }
     recordInitialLegalState(createdTenant);
     var createdTenantDto = tenantConverter.toMultilingualDTO(createdTenant);
     tenantAdminControlsService.enrichTenantDtoWithTenantAdminControls(createdTenantDto);
@@ -323,11 +314,7 @@ public class TenantServiceFacade {
               buildOnboardingFormDataJson(acceptance)));
     } catch (RuntimeException ex) {
       performRollback(createdTenant, reservationToken);
-      log.error(
-          "Onboarding DPA acceptance could not be recorded for tenant {} — the tenant creation was"
-              + " rolled back so the acceptance is never silently lost",
-          createdTenant.getId(),
-          ex);
+      log.error("Onboarding DPA acceptance failed ({})", ex.getClass().getSimpleName());
       throw ex;
     }
   }
@@ -381,31 +368,25 @@ public class TenantServiceFacade {
   }
 
   /**
-   * Creates the tenant with authoritative ID allocation (TEN-INV-U1). In AUTO mode (no ID in the
-   * request) a lost race for the smallest free ID is retried with the next candidate; exhausting
-   * the retry budget is a server-side contention condition and surfaces as HTTP 503. A manual ID
-   * conflict is never retried and surfaces as HTTP 409.
+   * Only a race for an automatically selected ID can succeed with a new candidate (TEN-INV-U1). A
+   * requested ID or reservation is definitive. Its conflict remains HTTP 409.
    */
   private TenantEntity createWithIdAllocationRetry(TenantEntity entity, String reservationToken) {
-    boolean autoMode = entity.getId() == null;
-    int attempts = autoMode ? MAX_AUTO_ID_CREATE_ATTEMPTS : 1;
-    TenantIdAllocationConflictException lastConflict = null;
-    for (int attempt = 1; attempt <= attempts; attempt++) {
+    if (entity.getId() != null || reservationToken != null) {
+      return tenantService.create(entity, reservationToken);
+    }
+    for (int attempt = 1; ; attempt++) {
       try {
-        return tenantService.create(entity, reservationToken);
-      } catch (TenantIdAllocationConflictException ex) {
-        lastConflict = ex;
-        if (autoMode) {
-          log.info("Lost the race for an AUTO tenant ID (attempt {}), retrying", attempt);
-          entity.setId(null);
+        return tenantService.create(entity, null);
+      } catch (TenantIdAllocationConflictException conflict) {
+        if (attempt >= MAX_AUTO_ID_CREATE_ATTEMPTS) {
+          throw new TenantIdAllocationExhaustedException(
+              "Could not allocate an AUTO tenant ID after " + attempt + " attempts", conflict);
         }
+        log.info("Lost the race for an AUTO tenant ID (attempt {}), retrying", attempt);
+        entity.setId(null);
       }
     }
-    if (autoMode) {
-      throw new TenantIdAllocationExhaustedException(
-          "Could not allocate an AUTO tenant ID after " + attempts + " attempts", lastConflict);
-    }
-    throw lastConflict;
   }
 
   /**
@@ -417,17 +398,31 @@ public class TenantServiceFacade {
    * ledger row would let a second allocation hand out the same ID twice.
    */
   private void performRollback(TenantEntity createdTenant, String reservationToken) {
+    if (removeIncompleteTenant(createdTenant)) {
+      tenantIdAllocationService.rollbackAssignment(createdTenant.getId(), reservationToken);
+    }
+  }
+
+  private boolean removeIncompleteTenant(TenantEntity createdTenant) {
     try {
       tenantService.delete(createdTenant);
+      return true;
     } catch (RuntimeException ex) {
       log.error(
-          "Rollback of tenant {} could not delete the tenant row; keeping its ASSIGNED ledger row"
-              + " so the ledger stays consistent with the surviving tenant",
-          createdTenant.getId(),
-          ex);
-      return;
+          "Could not remove incomplete tenant, keeping ID assigned ({})",
+          ex.getClass().getSimpleName());
+      return false;
     }
-    tenantIdAllocationService.rollbackAssignment(createdTenant.getId(), reservationToken);
+  }
+
+  /**
+   * Do not issue assignment proof for an incomplete registration. The ledger continues to block
+   * reuse until an operator has checked the remote record. A matching proof also requires a tenant.
+   */
+  private void holdAssignmentForReconciliation(TenantEntity createdTenant) {
+    if (removeIncompleteTenant(createdTenant)) {
+      log.error("Incomplete tenant removed, ID remains assigned pending catalogue reconciliation");
+    }
   }
 
   private void populateTenantSettingsAndActivationDates(
@@ -451,36 +446,34 @@ public class TenantServiceFacade {
     tenant.setSettings(convertToJson(settings));
   }
 
-  private void createDefaultConsultingTypeSettings(TenantEntity createdTenant)
-      throws ConsultingTypeCreationException {
+  private void createDefaultConsultingTypeSettings(
+      TenantEntity createdTenant, String reservationToken) {
+    Long id = createdTenant.getId();
     try {
-      if (taskIdentity != null && taskIdentity.current("CONFIG_WIZARD")) {
-        consultingTypeService.createDefaultConsultingTypes(
-            createdTenant.getId(), creationContext.issue(createdTenant.getId()));
-      } else {
-        consultingTypeService.createDefaultConsultingTypes(createdTenant.getId());
+      var proof =
+          taskIdentity != null && taskIdentity.current("CONFIG_WIZARD")
+              ? creationContext.issue(id)
+              : null;
+      consultingTypeService.provisionNewTenant(id, proof);
+    } catch (ResponseStatusException ex) {
+      // Only compensate known refusals. A conflict can mean the catalogue already owns this ID.
+      switch (ex.getStatusCode().value()) {
+        case 400, 401, 403, 422 -> performRollback(createdTenant, reservationToken);
+        default -> holdAssignmentForReconciliation(createdTenant);
       }
+      throw ex;
+    } catch (ConsultingSettingsOutcomeUnknownException ex) {
+      holdAssignmentForReconciliation(createdTenant);
+      throw ex;
     } catch (RestClientException ex) {
-      throw new ConsultingTypeCreationException(
-          "Consulting types could not be created for tenant with id " + createdTenant.getId(), ex);
-    }
-    if (isAttemptToCreateFirstNonTechnicalTenant(createdTenant.getId())) {
-      validateSubDomain(createdTenant.getSubdomain());
-      try {
-        applicationSettingsService.saveMainTenantSubDomain(createdTenant.getSubdomain());
-      } catch (RestClientException ex) {
-        throw new ConsultingTypeCreationException(
-            "Main tenant subdomain could not be saved for tenant with id " + createdTenant.getId(),
-            ex);
-      }
-    }
-  }
-
-  private void validateSubDomain(String subdomain) {
-    Optional<String> subDomainFromUrl = subdomainExtractor.getCurrentSubdomain();
-    if (subDomainFromUrl.isPresent() && !subdomain.equals(subDomainFromUrl.get())) {
-      throw new TenantValidationException(
-          HttpStatusExceptionReason.SUBDOMAIN_IN_REQUEST_BODY_NOT_EQUAL_TO_SUBDOMAIN_IN_URL);
+      // Client setup failed before dispatch. The service wraps failures during the actual POST.
+      performRollback(createdTenant, reservationToken);
+      throw new TenantBadRequestException(
+          "Error while creating consulting types for tenant with id " + id);
+    } catch (RuntimeException beforeDispatch) {
+      // Signing, reading defaults and setting up authenticated headers can all fail locally.
+      performRollback(createdTenant, reservationToken);
+      throw beforeDispatch;
     }
   }
 
@@ -607,15 +600,6 @@ public class TenantServiceFacade {
     if (mainSubdomain.equalsIgnoreCase(tenant.getSubdomain())) {
       throw new TenantValidationException(HttpStatusExceptionReason.MAIN_TENANT_NOT_DELETABLE);
     }
-  }
-
-  private boolean isAttemptToCreateFirstNonTechnicalTenant(Long tenantId) {
-    return tenantId != 0L && multitenancyWithSingleDomain && onlyTechnicalTenantExists();
-  }
-
-  private boolean onlyTechnicalTenantExists() {
-    List<TenantData> tenants = tenantService.getAllTenantData();
-    return tenants.size() == 1 && tenants.get(0).getId().equals(0L);
   }
 
   private void validateTenantInput(MultilingualTenantDTO tenantDTO) {

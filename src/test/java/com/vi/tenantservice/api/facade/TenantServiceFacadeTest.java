@@ -1,12 +1,15 @@
 package com.vi.tenantservice.api.facade;
 
+import static com.vi.tenantservice.api.util.LogAssertions.assertPrivateLogs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -320,7 +323,7 @@ class TenantServiceFacadeTest {
 
     tenantServiceFacade.purgeTenantMarkedForDeletion(ID);
 
-    var order = org.mockito.Mockito.inOrder(tenantDpaService, tenantService);
+    var order = inOrder(tenantDpaService, tenantService);
     order.verify(tenantDpaService).deleteSignaturesForTenant(ID);
     order.verify(tenantService).delete(tenantEntity);
   }
@@ -361,7 +364,7 @@ class TenantServiceFacadeTest {
 
     assertThat(result).isSameAs(cascaded);
     var order =
-        org.mockito.Mockito.inOrder(
+        inOrder(
             tenantFacadeAuthorisationService,
             tenantService,
             deletionAuditReporter,
@@ -851,8 +854,8 @@ class TenantServiceFacadeTest {
     // then
     verify(converter).toEntity(sanitizedTenantDTO);
     verify(tenantService).create(tenantEntity, null);
-    verify(consultingTypeService).createDefaultConsultingTypes(tenantEntity.getId());
-    verify(applicationSettingsService, never()).saveMainTenantSubDomain(any());
+    verify(consultingTypeService).provisionNewTenant(tenantEntity.getId(), null);
+    verifyNoInteractions(applicationSettingsService);
   }
 
   @Test
@@ -868,64 +871,6 @@ class TenantServiceFacadeTest {
         ArgumentCaptor.forClass(com.vi.tenantservice.api.model.TenantSettings.class);
     verify(newTenantPresetService).applyCurrentPlatformPreset(settings.capture());
     assertThat(settings.getValue()).isNotNull();
-  }
-
-  @Test
-  void
-      createTenant_Should_createTenantWithMainTenantSubDomain_When_multitenancyWithSingleDomainAndIsFirstNonTechnicalTenant() {
-    // given
-    TenantEntity entity = mock(TenantEntity.class);
-    when(entity.getSubdomain()).thenReturn("app1");
-    when(entity.getId()).thenReturn(1L);
-
-    TenantEntity technicalTenant = mock(TenantEntity.class);
-    when(technicalTenant.getId()).thenReturn(0L);
-
-    when(tenantInputSanitizer.sanitize(tenantMultilingualDTO)).thenReturn(sanitizedTenantDTO);
-    when(converter.toEntity(tenantMultilingualDTO)).thenReturn(entity);
-    when(tenantService.create(entity, null)).thenReturn(entity);
-    ReflectionTestUtils.setField(tenantServiceFacade, "multitenancyWithSingleDomain", true);
-    when(tenantService.getAllTenantData()).thenReturn(List.of(technicalTenant));
-    when(subdomainExtractor.getCurrentSubdomain()).thenReturn(Optional.of("app1"));
-
-    // when
-    tenantServiceFacade.createTenant(tenantMultilingualDTO);
-
-    // then
-    verify(converter).toEntity(sanitizedTenantDTO);
-    verify(tenantService).create(entity, null);
-    verify(consultingTypeService).createDefaultConsultingTypes(entity.getId());
-    verify(applicationSettingsService).saveMainTenantSubDomain("app1");
-  }
-
-  @Test
-  void
-      createTenant_Should_notSaveMainTenantSubDomain_When_subDomainInRequestDifferentFromSubdomainInUrl() {
-    // given
-    TenantEntity entity = mock(TenantEntity.class);
-    when(entity.getSubdomain()).thenReturn("app1");
-    when(entity.getId()).thenReturn(1L);
-
-    TenantEntity technicalTenant = mock(TenantEntity.class);
-    when(technicalTenant.getId()).thenReturn(0L);
-
-    when(tenantInputSanitizer.sanitize(tenantMultilingualDTO)).thenReturn(sanitizedTenantDTO);
-    when(converter.toEntity(tenantMultilingualDTO)).thenReturn(entity);
-    when(tenantService.create(entity, null)).thenReturn(entity);
-    ReflectionTestUtils.setField(tenantServiceFacade, "multitenancyWithSingleDomain", true);
-    when(tenantService.getAllTenantData()).thenReturn(List.of(technicalTenant));
-    when(subdomainExtractor.getCurrentSubdomain()).thenReturn(Optional.of("app2"));
-
-    // when
-    assertThrows(
-        TenantValidationException.class,
-        () -> {
-          tenantServiceFacade.createTenant(tenantMultilingualDTO);
-        });
-
-    // then
-    verify(consultingTypeService).createDefaultConsultingTypes(entity.getId());
-    verify(applicationSettingsService, never()).saveMainTenantSubDomain(any());
   }
 
   @Test
@@ -1077,17 +1022,39 @@ class TenantServiceFacadeTest {
     when(tenantInputSanitizer.sanitize(tenantMultilingualDTO)).thenReturn(sanitizedTenantDTO);
     when(converter.toEntity(sanitizedTenantDTO)).thenReturn(tenantEntity);
     when(tenantService.create(tenantEntity, "reservation-token")).thenReturn(tenantEntity);
-    doThrow(new IllegalStateException("signature write failed"))
+    doThrow(new IllegalStateException("private-signer"))
         .when(tenantDpaStatusService)
         .signOnboarding(anyLong(), any(), any(), any(), any());
 
     // when
-    assertThrows(
-        RuntimeException.class, () -> tenantServiceFacade.createTenant(tenantMultilingualDTO));
+    assertPrivateLogs(
+        TenantServiceFacade.class,
+        () ->
+            assertThrows(
+                IllegalStateException.class,
+                () -> tenantServiceFacade.createTenant(tenantMultilingualDTO)),
+        "private-signer");
 
     // then
+    verify(tenantIdAllocationService, never()).confirmAssignment(anyLong(), any());
     verify(tenantService).delete(tenantEntity);
     verify(tenantIdAllocationService).rollbackAssignment(ID, "reservation-token");
+  }
+
+  @Test
+  void assignmentIsConfirmedAfterTheCatalogueAndTheSubmittedDpa() {
+    tenantMultilingualDTO.setTenantIdReservationToken("reservation-token");
+    tenantMultilingualDTO.setOnboardingDpaAcceptance(onboardingAcceptance());
+    when(tenantInputSanitizer.sanitize(tenantMultilingualDTO)).thenReturn(sanitizedTenantDTO);
+    when(converter.toEntity(sanitizedTenantDTO)).thenReturn(tenantEntity);
+    when(tenantService.create(tenantEntity, "reservation-token")).thenReturn(tenantEntity);
+
+    tenantServiceFacade.createTenant(tenantMultilingualDTO);
+
+    var order = inOrder(consultingTypeService, tenantDpaStatusService, tenantIdAllocationService);
+    order.verify(consultingTypeService).provisionNewTenant(ID, null);
+    order.verify(tenantDpaStatusService).signOnboarding(anyLong(), any(), any(), any(), any());
+    order.verify(tenantIdAllocationService).confirmAssignment(ID, "reservation-token");
   }
 
   @Test
@@ -1135,7 +1102,7 @@ class TenantServiceFacadeTest {
     verify(tenantInputSanitizer, never()).sanitize(any());
     verify(tenantIdAllocationService, never()).getStatus(anyLong());
     verify(tenantService, never()).create(any(), any());
-    verify(consultingTypeService, never()).createDefaultConsultingTypes(anyLong());
+    verify(consultingTypeService, never()).provisionNewTenant(anyLong(), nullable(String.class));
     verify(tenantService, never()).delete(any());
     verify(tenantIdAllocationService, never()).rollbackAssignment(anyLong(), any());
   }
@@ -1149,12 +1116,16 @@ class TenantServiceFacadeTest {
     when(tenantService.create(tenantEntity, "reservation-token")).thenReturn(tenantEntity);
     doThrow(new RestClientException("consulting type service down"))
         .when(consultingTypeService)
-        .createDefaultConsultingTypes(tenantEntity.getId());
+        .provisionNewTenant(tenantEntity.getId(), null);
 
-    // when (the facade converts the failure to a BadRequestException; in this plain unit-test
-    // classpath no JAX-RS RuntimeDelegate is present, so only RuntimeException can be asserted)
-    assertThrows(
-        RuntimeException.class, () -> tenantServiceFacade.createTenant(tenantMultilingualDTO));
+    // The local exception type is mapped to HTTP 400 by ExceptionHandlerAdvice.
+    assertPrivateLogs(
+        TenantServiceFacade.class,
+        () ->
+            assertThrows(
+                TenantBadRequestException.class,
+                () -> tenantServiceFacade.createTenant(tenantMultilingualDTO)),
+        "consulting type service down");
 
     // then
     verify(tenantService).delete(tenantEntity);
@@ -1169,15 +1140,36 @@ class TenantServiceFacadeTest {
     when(tenantService.create(tenantEntity, null)).thenReturn(tenantEntity);
     doThrow(new RestClientException("consulting type service down"))
         .when(consultingTypeService)
-        .createDefaultConsultingTypes(tenantEntity.getId());
+        .provisionNewTenant(tenantEntity.getId(), null);
     doThrow(new RuntimeException("delete failed")).when(tenantService).delete(tenantEntity);
 
-    // when
-    assertThrows(
-        RuntimeException.class, () -> tenantServiceFacade.createTenant(tenantMultilingualDTO));
+    assertPrivateLogs(
+        TenantServiceFacade.class,
+        () ->
+            assertThrows(
+                TenantBadRequestException.class,
+                () -> tenantServiceFacade.createTenant(tenantMultilingualDTO)),
+        "delete failed");
 
     // then
     verify(tenantIdAllocationService, never()).rollbackAssignment(anyLong(), any());
+  }
+
+  @Test
+  void aReservationWithoutItsIdCannotBeRetriedAsAutoAllocation() {
+    TenantEntity missingId = new TenantEntity();
+    tenantMultilingualDTO.setTenantIdReservationToken("proof");
+    when(tenantInputSanitizer.sanitize(tenantMultilingualDTO)).thenReturn(sanitizedTenantDTO);
+    when(converter.toEntity(sanitizedTenantDTO)).thenReturn(missingId);
+    when(tenantService.create(missingId, "proof"))
+        .thenThrow(new TenantIdAllocationConflictException("no matching reservation"));
+
+    assertThrows(
+        TenantIdAllocationConflictException.class,
+        () -> tenantServiceFacade.createTenant(tenantMultilingualDTO));
+
+    verify(tenantService).create(missingId, "proof");
+    verifyNoInteractions(consultingTypeService);
   }
 
   @Test

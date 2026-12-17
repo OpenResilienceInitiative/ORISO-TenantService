@@ -1,5 +1,6 @@
 package com.vi.tenantservice.api.service;
 
+import static com.vi.tenantservice.api.util.LogAssertions.assertPrivateLogs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.never;
@@ -9,10 +10,15 @@ import static org.mockito.Mockito.when;
 
 import com.vi.tenantservice.api.exception.TenantValidationException;
 import com.vi.tenantservice.api.model.TenantEntity;
+import com.vi.tenantservice.api.model.TenantSettings;
 import com.vi.tenantservice.api.repository.TenantRepository;
 import com.vi.tenantservice.api.service.consultingtype.ApplicationSettingsService;
+import com.vi.tenantservice.api.tenant.SubdomainExtractor;
 import com.vi.tenantservice.applicationsettingsservice.generated.web.model.ApplicationSettingsDTO;
 import com.vi.tenantservice.applicationsettingsservice.generated.web.model.SettingDTO;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Optional;
@@ -20,6 +26,7 @@ import org.jeasy.random.EasyRandom;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -33,12 +40,33 @@ class TenantServiceTest {
   @Mock private ApplicationSettingsService applicationSettingsService;
   @Mock private ConfigurationFileLoader configurationFileLoader;
   @Mock private TenantIdAllocationService tenantIdAllocationService;
+  @Mock private SubdomainExtractor subdomainExtractor;
 
   @InjectMocks private TenantService tenantService;
 
   @AfterEach
   void tearDown() {
     ReflectionTestUtils.setField(tenantService, "multitenancyWithSingleDomain", false);
+  }
+
+  @Test
+  void missingAndInvalidDefaultsReturnEmptySettingsWithoutLoggingInputs(@TempDir Path temp)
+      throws IOException {
+    var file = temp.resolve("private-defaults-directory.json");
+    ReflectionTestUtils.setField(tenantService, "defaultTenantSettingsFilePath", file.toString());
+    when(configurationFileLoader.loadFrom(file.toString())).thenReturn(file.toFile());
+    assertEmptyDefaultsAndPrivateLogs();
+    Files.writeString(file, "{\"featureTopicsEnabled\":\"private-default\"}");
+    assertEmptyDefaultsAndPrivateLogs();
+  }
+
+  private void assertEmptyDefaultsAndPrivateLogs() {
+    assertPrivateLogs(
+        TenantService.class,
+        () ->
+            assertThat(tenantService.getDefaultTenantSettings())
+                .isEqualTo(TenantSettings.builder().build()),
+        "private-default");
   }
 
   @Test

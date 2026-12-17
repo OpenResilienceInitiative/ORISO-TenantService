@@ -115,8 +115,9 @@ public class TenantFacadeAuthorisationService {
    * tenant-admin} at tenant 0 keeps its legacy full create right (ORISO-Helm#367 transition).
    */
   void assertMayCreateTenants() {
-    if (authorisationService.hasAuthority(Authority.AuthorityValue.CREATE_TENANT)
-        && !isSuperAdmin()) {
+    if (mayOnlyCreateReservedTenants()) {
+      authorisationService.validateOptionalTenantClaim();
+    } else if (!isSuperAdmin()) {
       throw new AccessDeniedException("Only the platform administrator may create a Träger");
     }
   }
@@ -187,7 +188,7 @@ public class TenantFacadeAuthorisationService {
     try {
       return authorisationService.findTenantIdInAccessToken().filter(id -> id == 0L).isPresent();
     } catch (Exception e) {
-      log.debug("Could not determine tenant id from access token for statistics names", e);
+      log.debug("Could not determine tenant id from access token for statistics names");
       return false;
     }
   }
@@ -409,7 +410,7 @@ public class TenantFacadeAuthorisationService {
     try {
       return tenantMatching(tenantId.get(), authorisationService.findTenantIdInAccessToken());
     } catch (Exception e) {
-      log.debug("Could not determine tenant access from access token", e);
+      log.debug("Could not determine tenant access from access token");
       return false;
     }
   }
@@ -482,7 +483,7 @@ public class TenantFacadeAuthorisationService {
       return tenantId.filter(id -> id.equals(0L)).isPresent()
           && authorisationService.hasRole("tenant-admin");
     } catch (Exception e) {
-      log.debug("Could not determine tenant id from access token while checking super admin", e);
+      log.debug("Could not determine tenant id from access token while checking super admin");
       return false;
     }
   }

@@ -196,6 +196,7 @@ public class TenantIdAllocationService {
    * transaction (atomic consumption).
    *
    * <ul>
+   *   <li>A supplied proof always requires a specific, open reservation.
    *   <li>ID not set: AUTO mode - the smallest currently free ID is assigned and recorded in the
    *       ledger. The ledger's primary key resolves races; the caller may retry on conflict.
    *   <li>ID set and FREE: recorded in the ledger and assigned.
@@ -207,6 +208,7 @@ public class TenantIdAllocationService {
   @Transactional(propagation = Propagation.MANDATORY)
   public void assignIdForNewTenant(TenantEntity entity, String reservationToken) {
     if (entity.getId() == null) {
+      requireNoReservationProof(reservationToken);
       long candidate = smallestFreeId();
       insertAssignedLedgerRow(candidate);
       entity.setId(candidate);
@@ -220,9 +222,10 @@ public class TenantIdAllocationService {
     }
     Optional<TenantIdReservationEntity> ledgerRow = reservationRepository.findById(requestedId);
     if (ledgerRow.isPresent()) {
-      consumeReservationOrConflict(requestedId, reservationToken);
+      consumeReservationOrConflict(ledgerRow.orElseThrow(), reservationToken);
       return;
     }
+    requireNoReservationProof(reservationToken);
     if (tenantRepository.existsById(requestedId)) {
       throw new TenantIdAllocationConflictException(
           "Tenant ID " + requestedId + " is already assigned");
@@ -230,8 +233,19 @@ public class TenantIdAllocationService {
     insertAssignedLedgerRow(requestedId);
   }
 
-  private void consumeReservationOrConflict(long requestedId, String reservationToken) {
-    if (reservationToken == null || reservationToken.isBlank()) {
+  private static void requireNoReservationProof(String token) {
+    if (token != null) {
+      throw new TenantIdAllocationConflictException("No matching reservation for this tenant ID");
+    }
+  }
+
+  private void consumeReservationOrConflict(
+      TenantIdReservationEntity row, String reservationToken) {
+    long requestedId = row.getTenantId();
+    // Check exact equality before the atomic update, also on case-insensitive databases.
+    if (reservationToken == null
+        || reservationToken.isBlank()
+        || !reservationToken.equals(row.getToken())) {
       throw new TenantIdAllocationConflictException(
           "Tenant ID " + requestedId + " is reserved by an open invite");
     }
@@ -245,6 +259,16 @@ public class TenantIdAllocationService {
     if (consumed != 1) {
       throw new TenantIdAllocationConflictException(
           "Tenant ID " + requestedId + " is already assigned or reserved with a different token");
+    }
+  }
+
+  /** Publish the proof after all mandatory onboarding steps have completed. */
+  @Transactional
+  public void confirmAssignment(long tenantId, String token) {
+    if (reservationRepository.confirmAssignment(
+            tenantId, token, TenantIdReservationStatus.ASSIGNED, LocalDateTime.now(ZoneOffset.UTC))
+        != 1) {
+      throw new TenantIdAllocationConflictException("Could not confirm the tenant ID assignment");
     }
   }
 

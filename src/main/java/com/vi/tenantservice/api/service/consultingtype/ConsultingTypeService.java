@@ -53,35 +53,50 @@ public class ConsultingTypeService {
     return createDefaultConsultingTypes(tenantId, null);
   }
 
+  /** A newly registered tenant needs a confirmed write before it can complete onboarding. */
+  public void provisionNewTenant(Long tenantId, String creationContext) {
+    var created = createDefaultConsultingTypes(tenantId, creationContext);
+    requireMatchingWriteResult(Math.toIntExact(tenantId), created, null);
+  }
+
   /**
    * Creates the Träger's own consulting type, which holds its extended settings (form of address,
    * welcome message, video calls). A configured file wins; without one the bundled default is used,
    * so a new Träger always starts with the formal form of address (A-W3).
    */
-  public FullConsultingTypeResponseDTO createDefaultConsultingTypes(
+  private FullConsultingTypeResponseDTO createDefaultConsultingTypes(
       Long tenantId, String creationContext) {
+    final ConsultingTypeDTO defaults;
+    final int catalogueId;
     try {
-      ConsultingTypeDTO consultingTypeDTO = readDefaultConsultingType(tenantId);
-      consultingTypeDTO.setTenantId(tenantId.intValue());
-      return createConsultingType(consultingTypeDTO, creationContext);
-    } catch (IOException ioException) {
-      log.error("Error while reading default consulting types configuration file", ioException);
-      throw new IllegalStateException(ioException);
+      catalogueId = Math.toIntExact(tenantId);
+      defaults = readDefaultConsultingType();
+    } catch (IOException | IllegalStateException | ArithmeticException e) {
+      // Neither the parser's rejected value nor a configured path belongs in the cause chain.
+      throw new InvalidDefaults(e.getClass().getSimpleName());
+    }
+    if (defaults == null) {
+      throw new InvalidDefaults("null document");
+    }
+    defaults.setTenantId(catalogueId);
+    return createConsultingType(defaults, creationContext);
+  }
+
+  /** Reading the file failed before the catalogue received any request. */
+  public static final class InvalidDefaults extends IllegalStateException {
+    private InvalidDefaults(String category) {
+      super("Could not prepare the consulting type defaults (" + category + ")");
     }
   }
 
-  private ConsultingTypeDTO readDefaultConsultingType(Long tenantId) throws IOException {
+  private ConsultingTypeDTO readDefaultConsultingType() throws IOException {
     var objectMapper = new ObjectMapper();
     if (StringUtils.isNotBlank(defaultConsultingTypesFilePath)) {
       final File file = configurationFileLoader.loadFrom(defaultConsultingTypesFilePath);
       if (file.exists() && !file.isDirectory()) {
         return objectMapper.readValue(file, ConsultingTypeDTO.class);
       }
-      log.warn(
-          "Default consulting types file does not exist or is not a file (path: {}) - using the"
-              + " bundled default for tenant {}",
-          defaultConsultingTypesFilePath,
-          tenantId);
+      log.warn("Configured consulting type file missing, using the bundled default");
     }
     try (InputStream bundled =
         new ClassPathResource(BUNDLED_DEFAULT_CONSULTING_TYPE).getInputStream()) {
@@ -102,9 +117,11 @@ public class ConsultingTypeService {
     }
     try {
       return consultingTypeControllerApi.createConsultingType(consultingTypeDTO);
-    } catch (RestClientException e) {
-      log.error("Error while creating consulting type {}", consultingTypeDTO, e);
+    } catch (ResponseStatusException e) {
       throw e;
+    } catch (RuntimeException e) {
+      // The request may already have reached the provider. Never release its ID on a lost reply.
+      throw new ConsultingSettingsOutcomeUnknownException(e);
     }
   }
 
@@ -190,7 +207,7 @@ public class ConsultingTypeService {
         throw new ResponseStatusException(
             HttpStatus.BAD_GATEWAY, "Unreadable consulting type response", e);
       }
-      log.error("Error while getting consulting types for tenant {}", tenantId, e);
+      log.error("Could not read consulting settings ({})", e.getClass().getSimpleName());
       throw e;
     }
   }

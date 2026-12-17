@@ -1,5 +1,6 @@
 package com.vi.tenantservice.api.service;
 
+import static com.vi.tenantservice.api.exception.httpresponse.HttpStatusExceptionReason.SUBDOMAIN_IN_REQUEST_BODY_NOT_EQUAL_TO_SUBDOMAIN_IN_URL;
 import static com.vi.tenantservice.api.exception.httpresponse.HttpStatusExceptionReason.SUBDOMAIN_NOT_UNIQUE;
 import static com.vi.tenantservice.api.exception.httpresponse.HttpStatusExceptionReason.TENANT_MARKED_FOR_DELETION;
 
@@ -13,6 +14,7 @@ import com.vi.tenantservice.api.model.TenantSettings;
 import com.vi.tenantservice.api.model.TenantStatisticsNameDTO;
 import com.vi.tenantservice.api.repository.TenantRepository;
 import com.vi.tenantservice.api.service.consultingtype.ApplicationSettingsService;
+import com.vi.tenantservice.api.tenant.SubdomainExtractor;
 import java.io.File;
 import java.io.IOException;
 import java.time.LocalDateTime;
@@ -51,6 +53,7 @@ public class TenantService {
   private final @NonNull ConfigurationFileLoader configurationFileLoader;
 
   private final @NonNull TenantIdAllocationService tenantIdAllocationService;
+  private final @NonNull SubdomainExtractor subdomainExtractor;
 
   @Transactional
   public TenantEntity create(TenantEntity tenantEntity) {
@@ -66,9 +69,24 @@ public class TenantService {
   @Transactional
   public TenantEntity create(TenantEntity tenantEntity, String tenantIdReservationToken) {
     validateAndApplySubdomain(tenantEntity, this::getMainTenantSubdomain);
+    validateInitialMainDomain(tenantEntity.getSubdomain());
     setCreateAndUpdateDate(tenantEntity);
     tenantIdAllocationService.assignIdForNewTenant(tenantEntity, tenantIdReservationToken);
     return tenantRepository.save(tenantEntity);
+  }
+
+  private void validateInitialMainDomain(String subdomain) {
+    // At this point a nonempty subdomain already matches the configured platform domain.
+    // Validate the first tenant before allocation. Never write the global setting back.
+    if (multitenancyWithSingleDomain && StringUtils.isNotBlank(subdomain)) {
+      var host = subdomainExtractor.getCurrentSubdomain();
+      if (host.isPresent()
+          && !host.get().equals(subdomain)
+          && tenantRepository.onlyTechnicalTenantExists()) {
+        throw new TenantValidationException(
+            SUBDOMAIN_IN_REQUEST_BODY_NOT_EQUAL_TO_SUBDOMAIN_IN_URL);
+      }
+    }
   }
 
   private void validateAndApplySubdomain(
@@ -271,16 +289,15 @@ public class TenantService {
 
     final File file = configurationFileLoader.loadFrom(defaultTenantSettingsFilePath);
     if (!file.exists() || file.isDirectory()) {
-      log.warn(
-          "Default tenant settings file does not exist or is not a file (path: {}) - using empty defaults",
-          defaultTenantSettingsFilePath);
+      log.warn("Configured tenant settings file missing, using empty defaults");
       return TenantSettings.builder().build();
     }
 
     try {
       return new ObjectMapper().readValue(file, TenantSettings.class);
     } catch (IOException ioException) {
-      log.error("Error while reading default tenant settings configuration file", ioException);
+      log.error(
+          "Could not read default tenant settings ({})", ioException.getClass().getSimpleName());
       return TenantSettings.builder().build();
     }
   }

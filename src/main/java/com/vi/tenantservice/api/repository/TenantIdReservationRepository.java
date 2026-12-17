@@ -24,6 +24,7 @@ public interface TenantIdReservationRepository
   @Query(
       "SELECT r.token FROM TenantIdReservationEntity r"
           + " WHERE r.tenantId = :tenantId AND r.status = :status AND r.token = :token"
+          + " AND r.assignmentPending = false"
           + " AND EXISTS (SELECT t.id FROM TenantEntity t WHERE t.id = r.tenantId)")
   Optional<String> findMatchingAssignmentProof(
       @Param("tenantId") long tenantId,
@@ -52,12 +53,24 @@ public interface TenantIdReservationRepository
    */
   @Modifying
   @Query(
-      "UPDATE TenantIdReservationEntity r SET r.status = :assigned, r.updateDate = :now "
+      "UPDATE TenantIdReservationEntity r SET r.status = :assigned, r.assignmentPending = true, r.updateDate = :now "
           + "WHERE r.tenantId = :tenantId AND r.status = :reserved AND r.token = :token")
   int consumeReservation(
       @Param("tenantId") long tenantId,
       @Param("token") String token,
       @Param("reserved") TenantIdReservationStatus reserved,
+      @Param("assigned") TenantIdReservationStatus assigned,
+      @Param("now") LocalDateTime now);
+
+  @Modifying
+  @Query(
+      "UPDATE TenantIdReservationEntity r SET r.assignmentPending = false, r.updateDate = :now"
+          + " WHERE r.tenantId = :tenantId AND r.status = :assigned AND r.token = :token"
+          + " AND r.assignmentPending = true"
+          + " AND EXISTS (SELECT t.id FROM TenantEntity t WHERE t.id = r.tenantId)")
+  int confirmAssignment(
+      @Param("tenantId") long tenantId,
+      @Param("token") String token,
       @Param("assigned") TenantIdReservationStatus assigned,
       @Param("now") LocalDateTime now);
 
@@ -69,7 +82,7 @@ public interface TenantIdReservationRepository
    */
   @Modifying
   @Query(
-      "UPDATE TenantIdReservationEntity r SET r.status = :reserved, r.updateDate = :now "
+      "UPDATE TenantIdReservationEntity r SET r.status = :reserved, r.assignmentPending = false, r.updateDate = :now "
           + "WHERE r.tenantId = :tenantId AND r.status = :assigned AND r.token = :token")
   int restoreReservation(
       @Param("tenantId") long tenantId,

@@ -555,10 +555,7 @@ public class TenantController implements TenantApi, TenantadminApi {
       TenantIdReservationRequestDTO tenantIdReservationRequestDTO) {
     var requestedId =
         tenantIdReservationRequestDTO == null ? null : tenantIdReservationRequestDTO.getTenantId();
-    log.info(
-        "Reserving tenant ID {} by user {}",
-        requestedId == null ? "AUTO" : requestedId,
-        authorisationService.getUsername());
+    log.info("Reserving tenant ID {}", requestedId == null ? "AUTO" : requestedId);
     var reservation =
         tenantIdAllocationService.reserve(requestedId, authorisationService.getUsername());
     return ResponseEntity.status(HttpStatus.CREATED)
@@ -574,8 +571,7 @@ public class TenantController implements TenantApi, TenantadminApi {
           + " or hasAuthority('AUTHORIZATION_TECHNICAL_RELEASE_TENANT_ID_RESERVATION')"
           + " or @taskServiceIdentity.allows(authentication, 'INVITE_RESERVATIONS')")
   public ResponseEntity<Void> releaseTenantIdReservation(Long id, String reservationToken) {
-    log.info(
-        "Releasing tenant ID reservation {} by user {}", id, authorisationService.getUsername());
+    log.info("Releasing tenant ID reservation {}", id);
     return (taskServiceIdentity.current("INVITE_RESERVATIONS")
             ? tenantIdAllocationService.releaseWithProof(id, reservationToken)
             : tenantIdAllocationService.release(id))
@@ -590,7 +586,6 @@ public class TenantController implements TenantApi, TenantadminApi {
           + " or @taskServiceIdentity.allows(authentication, 'CONFIG_WIZARD')")
   public ResponseEntity<MultilingualTenantDTO> createTenant(
       @Valid MultilingualTenantDTO tenantMultilingualDTO) {
-    log.info("Creating tenant by user {} ", authorisationService.getUsername());
     var tenant = tenantServiceFacade.createTenant(tenantMultilingualDTO);
     return new ResponseEntity<>(tenant, HttpStatus.OK);
   }
@@ -631,7 +626,6 @@ public class TenantController implements TenantApi, TenantadminApi {
   @PreAuthorize("hasAuthority('AUTHORIZATION_UPDATE_TENANT')")
   public ResponseEntity<MultilingualTenantDTO> updateTenant(
       Long id, @Valid MultilingualTenantDTO tenantDTO) {
-    log.info("Updating tenant with id {} by user {} ", id, authorisationService.getUsername());
     var updatedTenantDTO = tenantServiceFacade.updateTenant(id, tenantDTO);
     return new ResponseEntity<>(updatedTenantDTO, HttpStatus.OK);
   }
