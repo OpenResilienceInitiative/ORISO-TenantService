@@ -11,6 +11,8 @@ import com.vi.tenantservice.consultingtypeservice.generated.web.model.WelcomeMes
 import org.jeasy.random.EasyRandom;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -91,6 +93,28 @@ class ConsultingTypePatchDTOConverterTest {
     assertThat(
             consultingTypePatchDTOConverter.convertConsultingTypePatchDTO(saved).getNotifications())
         .isEqualTo(requested.getNotifications());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void editingOnlyTheWelcomeTextKeepsTheDeliveryChoice(boolean enabled) {
+    var stored =
+        new FullConsultingTypeResponseDTO()
+            .welcomeMessage(
+                new WelcomeMessageDTO().sendWelcomeMessage(enabled).welcomeMessageText("hello"));
+    var requested =
+        new ConsultingTypePatchDTO()
+            .welcomeMessage(
+                new com.vi.tenantservice.api.model.WelcomeMessageDTO()
+                    .welcomeMessageText("welcome"));
+
+    var patch = consultingTypePatchDTOConverter.changes(stored, requested).orElseThrow();
+
+    assertThat(patch.getWelcomeMessage().getSendWelcomeMessage()).isEqualTo(enabled);
+    assertThat(patch.getWelcomeMessage().getWelcomeMessageText()).isEqualTo("welcome");
+    assertThat(stored.getWelcomeMessage().getWelcomeMessageText()).isEqualTo("hello");
+    var saved = new FullConsultingTypeResponseDTO().welcomeMessage(patch.getWelcomeMessage());
+    assertThat(consultingTypePatchDTOConverter.changes(saved, requested)).isEmpty();
   }
 
   @Test
