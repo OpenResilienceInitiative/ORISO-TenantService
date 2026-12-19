@@ -435,7 +435,7 @@ class TraegerAdminTenantIsolationIT {
     long createdId =
         new com.fasterxml.jackson.databind.ObjectMapper().readTree(body).get("id").asLong();
     assertThat(tenantRepository.findById(createdId)).isPresent();
-    verify(consultingTypeService).createDefaultConsultingTypes(createdId);
+    verify(consultingTypeService).provisionNewTenant(createdId, null);
   }
 
   private static MultilingualTenantTestDataBuilder newTraeger(String subdomain) {

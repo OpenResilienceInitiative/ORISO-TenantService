@@ -132,6 +132,10 @@ paths:
       tags:
         - consulting-type-controller
       summary: Returns the consulting type with all properties for a given consulting type tenantId
+      description: >-
+        TenantService treats HTTP 204 as the only indication that this tenant has no
+        consulting type. HTTP 200 must include the consulting type and its ID. An empty
+        or invalid success body must never authorize creating another consulting type.
       operationId: getFullConsultingTypeByTenantId
       parameters:
         - name: tenantId

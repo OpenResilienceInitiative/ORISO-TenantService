@@ -360,7 +360,9 @@ class TenantControllerIT {
         .thenReturn(
             new com.vi.tenantservice.consultingtypeservice.generated.web.model
                     .FullConsultingTypeResponseDTO()
-                .id(2));
+                .id(CONSULTING_TYPE_ID)
+                .isVideoCallAllowed(true)
+                .languageFormal(true));
     MvcResult mvcResult =
         mockMvc
             .perform(
@@ -405,7 +407,7 @@ class TenantControllerIT {
     } else {
       ctsRead.thenReturn(currentCtsSettings, savedCtsSettings);
     }
-    when(consultingTypeService.patchConsultingType(eq(CONSULTING_TYPE_ID), any()))
+    when(consultingTypeService.patchConsultingType(eq(1), eq(CONSULTING_TYPE_ID), any(), any()))
         .thenAnswer(
             call -> {
               assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
@@ -443,8 +445,10 @@ class TenantControllerIT {
         .isEqualTo(requestedName);
     verify(consultingTypeService)
         .patchConsultingType(
+            eq(1),
             eq(CONSULTING_TYPE_ID),
-            argThat(patch -> patch != null && Boolean.TRUE.equals(patch.getLanguageFormal())));
+            argThat(patch -> patch != null && Boolean.TRUE.equals(patch.getLanguageFormal())),
+            any());
     verify(consultingTypeService, times(hasPatchBody ? 1 : 2)).getConsultingTypesByTenantId(1);
   }
 
@@ -493,6 +497,35 @@ class TenantControllerIT {
         .singleElement()
         .asString()
         .contains("new impressum");
+  }
+
+  @Test
+  void onePermissionLookupCoversAllLegalDocumentsInMultiDomainMode() throws Exception {
+    when(authorisationService.findTenantIdInAccessToken()).thenReturn(Optional.of(1L));
+    when(authorisationService.hasRole(SINGLE_TENANT_ADMIN.getValue())).thenReturn(true);
+    var admin =
+        new AuthenticationMockBuilder().withUserRole(SINGLE_TENANT_ADMIN.getValue()).build();
+    var request =
+        multilingualTenantTestDataBuilder
+            .tenantDTO()
+            .withLicensing(5)
+            .withSubdomain("happylife")
+            .withTranslatedImpressum("de", "New imprint");
+    request.build().getContent().setPrivacy(java.util.Map.of("de", "New privacy"));
+    request.build().getContent().setTermsAndConditions(java.util.Map.of("de", "New terms"));
+
+    mockMvc
+        .perform(
+            put(EXISTING_TENANT_VIA_ADMIN)
+                .with(authentication(admin))
+                .contentType(APPLICATION_JSON)
+                .content(request.jsonify()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.subdomain").value("happylife"))
+        .andExpect(jsonPath("$.content.impressum.de").value("New imprint"))
+        .andExpect(jsonPath("$.content.privacy.de").value("New privacy"))
+        .andExpect(jsonPath("$.content.termsAndConditions.de").value("New terms"));
+    verify(applicationSettingsService).getApplicationSettings();
   }
 
   @Test
@@ -1059,7 +1092,9 @@ class TenantControllerIT {
         .thenReturn(
             new com.vi.tenantservice.consultingtypeservice.generated.web.model
                     .FullConsultingTypeResponseDTO()
-                .id(2));
+                .id(CONSULTING_TYPE_ID)
+                .isVideoCallAllowed(true)
+                .languageFormal(true));
     AuthenticationMockBuilder builder = new AuthenticationMockBuilder();
     return mockMvc.perform(
         put(EXISTING_TENANT_VIA_ADMIN)
@@ -2262,7 +2297,9 @@ class TenantControllerIT {
         .thenReturn(
             new com.vi.tenantservice.consultingtypeservice.generated.web.model
                     .FullConsultingTypeResponseDTO()
-                .id(CONSULTING_TYPE_ID));
+                .id(CONSULTING_TYPE_ID)
+                .isVideoCallAllowed(true)
+                .languageFormal(true));
     var builder = new AuthenticationMockBuilder();
 
     mockMvc
@@ -2503,7 +2540,7 @@ class TenantControllerIT {
     when(consultingTypeService.createDefaultConsultingTypes(1L))
         .thenReturn(
             new FullConsultingTypeResponseDTO().id(CONSULTING_TYPE_ID).languageFormal(true));
-    when(consultingTypeService.patchConsultingType(eq(CONSULTING_TYPE_ID), any()))
+    when(consultingTypeService.patchConsultingType(eq(1), eq(CONSULTING_TYPE_ID), any(), any()))
         .thenReturn(
             new FullConsultingTypeResponseDTO().id(CONSULTING_TYPE_ID).languageFormal(false));
     var request =
@@ -2535,8 +2572,57 @@ class TenantControllerIT {
     verify(consultingTypeService).createDefaultConsultingTypes(1L);
     verify(consultingTypeService)
         .patchConsultingType(
+            eq(1),
             eq(CONSULTING_TYPE_ID),
-            argThat(patch -> patch != null && Boolean.FALSE.equals(patch.getLanguageFormal())));
+            argThat(patch -> patch != null && Boolean.FALSE.equals(patch.getLanguageFormal())),
+            any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void unchangedOrEmptyPartialSettingsPreserveStoredFields(boolean includeFormal) throws Exception {
+    giveAuthorisationServiceReturnProperAuthoritiesForRole(TENANT_ADMIN);
+    when(consultingTypeService.getConsultingTypesByTenantId(1))
+        .thenReturn(
+            new FullConsultingTypeResponseDTO()
+                .id(CONSULTING_TYPE_ID)
+                .tenantId(1)
+                .languageFormal(true)
+                .isVideoCallAllowed(true));
+    var requested = new com.vi.tenantservice.api.model.ConsultingTypePatchDTO();
+    if (includeFormal) {
+      requested.setLanguageFormal(true);
+    }
+
+    putTenant1WithExtendedSettings(requested)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.extendedSettings.languageFormal").value(true))
+        .andExpect(jsonPath("$.settings.extendedSettings.isVideoCallAllowed").value(true));
+
+    verify(consultingTypeService).getConsultingTypesByTenantId(1);
+    org.mockito.Mockito.verifyNoMoreInteractions(consultingTypeService);
+  }
+
+  @Test
+  void aMatchingCreateResponseIsAlreadyTheSourceForEnrichment() throws Exception {
+    giveAuthorisationServiceReturnProperAuthoritiesForRole(TENANT_ADMIN);
+    when(consultingTypeService.createDefaultConsultingTypes(1L))
+        .thenReturn(
+            new FullConsultingTypeResponseDTO()
+                .id(CONSULTING_TYPE_ID)
+                .tenantId(1)
+                .languageFormal(true)
+                .isVideoCallAllowed(false));
+
+    putTenant1WithExtendedSettings(
+            new com.vi.tenantservice.api.model.ConsultingTypePatchDTO().languageFormal(true))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.extendedSettings.languageFormal").value(true))
+        .andExpect(jsonPath("$.settings.extendedSettings.isVideoCallAllowed").value(false));
+
+    verify(consultingTypeService).getConsultingTypesByTenantId(1);
+    verify(consultingTypeService).createDefaultConsultingTypes(1L);
+    org.mockito.Mockito.verifyNoMoreInteractions(consultingTypeService);
   }
 
   /** Saving another card must not create a consulting type the admin never asked for. */
@@ -2565,7 +2651,9 @@ class TenantControllerIT {
                 .content(request.jsonify()))
         .andExpect(status().isOk());
 
+    verify(consultingTypeService).getConsultingTypesByTenantId(1);
     verify(consultingTypeService, org.mockito.Mockito.never()).createDefaultConsultingTypes(1L);
+    Mockito.verifyNoInteractions(applicationSettingsService);
   }
 
   /** An extended-settings object without any value must not create a consulting type either. */
@@ -2577,8 +2665,57 @@ class TenantControllerIT {
     putTenant1WithExtendedSettings(new com.vi.tenantservice.api.model.ConsultingTypePatchDTO())
         .andExpect(status().isOk());
 
+    verify(consultingTypeService).getConsultingTypesByTenantId(1);
     verify(consultingTypeService, org.mockito.Mockito.never()).createDefaultConsultingTypes(1L);
-    verify(consultingTypeService, org.mockito.Mockito.never()).patchConsultingType(any(), any());
+    verify(consultingTypeService, org.mockito.Mockito.never())
+        .patchConsultingType(any(), any(), any(), any());
+  }
+
+  @Test
+  void retryAfterAnUncertainCreateReusesTheTypeAlreadyCreated() throws Exception {
+    giveAuthorisationServiceReturnProperAuthoritiesForRole(TENANT_ADMIN);
+    when(consultingTypeService.getConsultingTypesByTenantId(1))
+        .thenReturn(null)
+        .thenReturn(
+            new FullConsultingTypeResponseDTO()
+                .id(CONSULTING_TYPE_ID)
+                .tenantId(1)
+                .languageFormal(true));
+    when(consultingTypeService.createDefaultConsultingTypes(1L))
+        .thenThrow(new ResourceAccessException("Lost create response"));
+    var requested =
+        new com.vi.tenantservice.api.model.ConsultingTypePatchDTO().languageFormal(true);
+
+    putTenant1WithExtendedSettings(requested)
+        .andExpect(status().isBadGateway())
+        .andExpect(header().string("X-Reason", "CONSULTING_SETTINGS_OUTCOME_UNKNOWN"));
+    putTenant1WithExtendedSettings(requested)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.extendedSettings.languageFormal").value(true));
+
+    verify(consultingTypeService, times(2)).getConsultingTypesByTenantId(1);
+    verify(consultingTypeService).createDefaultConsultingTypes(1L);
+    Mockito.verifyNoMoreInteractions(consultingTypeService);
+  }
+
+  @Test
+  void anUnrelatedCreateResponseMustNotBecomeThePatchTarget() throws Exception {
+    giveAuthorisationServiceReturnProperAuthoritiesForRole(TENANT_ADMIN);
+    when(consultingTypeService.createDefaultConsultingTypes(1L))
+        .thenReturn(
+            new FullConsultingTypeResponseDTO()
+                .id(CONSULTING_TYPE_ID)
+                .tenantId(8)
+                .languageFormal(true));
+
+    putTenant1WithExtendedSettings(
+            new com.vi.tenantservice.api.model.ConsultingTypePatchDTO().languageFormal(false))
+        .andExpect(status().isBadGateway())
+        .andExpect(header().string("X-Reason", "CONSULTING_SETTINGS_OUTCOME_UNKNOWN"));
+
+    verify(consultingTypeService).getConsultingTypesByTenantId(1);
+    verify(consultingTypeService).createDefaultConsultingTypes(1L);
+    Mockito.verifyNoMoreInteractions(consultingTypeService);
   }
 
   /** The create call may answer without a body; the consulting type is then read back. */
@@ -2587,11 +2724,10 @@ class TenantControllerIT {
     giveAuthorisationServiceReturnProperAuthoritiesForRole(TENANT_ADMIN);
     when(consultingTypeService.getConsultingTypesByTenantId(1))
         .thenReturn(null)
-        .thenReturn(new FullConsultingTypeResponseDTO().id(CONSULTING_TYPE_ID).languageFormal(true))
         .thenReturn(
-            new FullConsultingTypeResponseDTO().id(CONSULTING_TYPE_ID).languageFormal(false));
+            new FullConsultingTypeResponseDTO().id(CONSULTING_TYPE_ID).languageFormal(true));
     when(consultingTypeService.createDefaultConsultingTypes(1L)).thenReturn(null);
-    when(consultingTypeService.patchConsultingType(eq(CONSULTING_TYPE_ID), any()))
+    when(consultingTypeService.patchConsultingType(eq(1), eq(CONSULTING_TYPE_ID), any(), any()))
         .thenReturn(
             new FullConsultingTypeResponseDTO().id(CONSULTING_TYPE_ID).languageFormal(false));
 
@@ -2600,11 +2736,14 @@ class TenantControllerIT {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.settings.extendedSettings.languageFormal").value(false));
 
+    verify(consultingTypeService, times(2)).getConsultingTypesByTenantId(1);
     verify(consultingTypeService).createDefaultConsultingTypes(1L);
     verify(consultingTypeService)
         .patchConsultingType(
+            eq(1),
             eq(CONSULTING_TYPE_ID),
-            argThat(patch -> patch != null && Boolean.FALSE.equals(patch.getLanguageFormal())));
+            argThat(patch -> patch != null && Boolean.FALSE.equals(patch.getLanguageFormal())),
+            any());
   }
 
   /** If the consulting type still cannot be found after the create, nothing is patched. */
@@ -2620,7 +2759,8 @@ class TenantControllerIT {
         .andExpect(status().isBadGateway());
 
     verify(consultingTypeService).createDefaultConsultingTypes(1L);
-    verify(consultingTypeService, org.mockito.Mockito.never()).patchConsultingType(any(), any());
+    verify(consultingTypeService, org.mockito.Mockito.never())
+        .patchConsultingType(any(), any(), any(), any());
   }
 
   /** A lost create response leaves the outcome unknown, like a lost PATCH response: 502. */
@@ -2635,7 +2775,8 @@ class TenantControllerIT {
             new com.vi.tenantservice.api.model.ConsultingTypePatchDTO().languageFormal(true))
         .andExpect(status().isBadGateway());
 
-    verify(consultingTypeService, org.mockito.Mockito.never()).patchConsultingType(any(), any());
+    verify(consultingTypeService, org.mockito.Mockito.never())
+        .patchConsultingType(any(), any(), any(), any());
   }
 
   /** An upstream 5xx on create is equally unconfirmed: 502. */
