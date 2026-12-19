@@ -21,7 +21,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class ThemingGreyWarmthMigrationTest {
 
   private static final String CHANGESET =
-      "db/changelog/changeset/0053_tenant_theming_grey_warmth/0053-changeSet.xml";
+      "db/changelog/changeset/0054_tenant_theming_grey_warmth/0054-changeSet.xml";
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})

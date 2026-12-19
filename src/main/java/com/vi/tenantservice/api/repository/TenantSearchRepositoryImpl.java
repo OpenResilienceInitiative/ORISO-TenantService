@@ -92,10 +92,15 @@ public class TenantSearchRepositoryImpl implements TenantSearchRepository {
     count
         .select(cb.count(countRoot))
         .where(predicate(cb, countRoot, tokens, emailMatches, tenantRestriction));
+    // JPA accepts only int offsets. A long-to-int cast can return page one for a deep page.
+    if (pageable.getOffset() > Integer.MAX_VALUE) {
+      return new PageImpl<>(
+          List.of(), pageable, entityManager.createQuery(count).getSingleResult());
+    }
     var rows =
         entityManager
             .createQuery(query)
-            .setFirstResult((int) pageable.getOffset())
+            .setFirstResult(Math.toIntExact(pageable.getOffset()))
             .setMaxResults(pageable.getPageSize())
             .getResultList();
     return new PageImpl<>(rows, pageable, entityManager.createQuery(count).getSingleResult());

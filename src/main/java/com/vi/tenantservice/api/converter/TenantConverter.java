@@ -26,6 +26,7 @@ import com.vi.tenantservice.api.model.PermissionPolicyMode;
 import com.vi.tenantservice.api.model.RestrictedTenantDTO;
 import com.vi.tenantservice.api.model.Settings;
 import com.vi.tenantservice.api.model.SmtpConfig;
+import com.vi.tenantservice.api.model.SystemEmailContext;
 import com.vi.tenantservice.api.model.TenantAdminAllowedPermissionToggles;
 import com.vi.tenantservice.api.model.TenantAdminAllowedPermissionTogglesSettings;
 import com.vi.tenantservice.api.model.TenantAdminControls;
@@ -522,18 +523,20 @@ public class TenantConverter {
   }
 
   private Settings getSettings(TenantRestrictedData tenant) {
-    if (tenant.getSettings() == null) {
-      return new Settings();
-    } else {
-      return getSettingsIfNotNull(tenant.getSettings());
-    }
+    return getSettings(tenant, false);
   }
 
-  private Settings getSettingsIfNotNull(String settingsJson) {
+  private Settings getSettings(TenantRestrictedData tenant, boolean publicRead) {
+    if (tenant.getSettings() == null) return new Settings();
     TenantSettings tenantSettings;
     try {
-      tenantSettings = JsonConverter.convertFromJson(settingsJson);
+      tenantSettings = JsonConverter.convertFromJson(tenant.getSettings());
       if (tenantSettings == null) throw new TenantSettingsUnavailableException();
+      if (publicRead) {
+        // The public client needs the dispatch decision before editor defaults fill older rows.
+        tenantSettings.setFeatureSystemNotificationEmailsEnabled(
+            SystemEmailContext.notificationEmailsEnabled(tenantSettings));
+      }
       tenantSettings.applyDefaults();
     } catch (RuntimeJsonMappingException unreadable) {
       throw new TenantSettingsUnavailableException();
@@ -1197,7 +1200,6 @@ public class TenantConverter {
             smtpPasswordEncryptionService.encryptNewPassword(
                 normalizeIncomingSmtpPassword(smtpConfig.getPassword())))
         .from(smtpConfig.getFrom())
-        .emailThemeColor(smtpConfig.getEmailThemeColor())
         .build();
   }
 
@@ -1221,8 +1223,7 @@ public class TenantConverter {
         .secure(smtpSettings.isSecure())
         .username(smtpSettings.getUsername())
         .passwordSet(smtpSettings.getPassword() != null && !smtpSettings.getPassword().isBlank())
-        .from(smtpSettings.getFrom())
-        .emailThemeColor(smtpSettings.getEmailThemeColor());
+        .from(smtpSettings.getFrom());
   }
 
   public RestrictedTenantDTO toRestrictedTenantDTO(TenantRestrictedData tenant, String lang) {
@@ -1240,24 +1241,13 @@ public class TenantConverter {
   }
 
   private Settings getRestrictedPublicSettings(TenantRestrictedData tenant) {
-    Settings settings = getSettings(tenant);
+    Settings settings = getSettings(tenant, true);
     settings.setFeatureToolsOICDToken(null);
     settings.setSmtpMode(null);
-    settings.setSmtp(toPublicSmtpConfig(settings.getSmtp()));
+    // No public reader needs the Träger's own mail server (ORISO-Frontend#2926): host, port and
+    // sender stay off the unauthenticated endpoint.
+    settings.setSmtp(null);
     return settings;
-  }
-
-  private SmtpConfig toPublicSmtpConfig(SmtpConfig smtpConfig) {
-    if (smtpConfig == null) {
-      return null;
-    }
-    return new SmtpConfig()
-        .enabled(smtpConfig.getEnabled())
-        .host(smtpConfig.getHost())
-        .port(smtpConfig.getPort())
-        .secure(smtpConfig.getSecure())
-        .from(smtpConfig.getFrom())
-        .emailThemeColor(smtpConfig.getEmailThemeColor());
   }
 
   public BasicTenantLicensingDTO toBasicLicensingTenantDTO(TenantData tenant) {

@@ -6,11 +6,8 @@ import com.vi.tenantservice.api.tenant.TenantResolverService;
 import com.vi.tenantservice.applicationsettingsservice.generated.ApiClient;
 import com.vi.tenantservice.applicationsettingsservice.generated.web.ApplicationsettingsControllerApi;
 import com.vi.tenantservice.applicationsettingsservice.generated.web.model.ApplicationSettingsDTO;
-import com.vi.tenantservice.applicationsettingsservice.generated.web.model.ApplicationSettingsPatchDTO;
-import java.util.Optional;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 
 /** Service class to communicate with the ConsultingTypeService. */
@@ -30,30 +27,9 @@ public class ApplicationSettingsService {
     return controllerApi.getApplicationSettings();
   }
 
-  public void saveMainTenantSubDomain(final String subdomain) {
-    ApplicationsettingsControllerApi controllerApi =
-        applicationSettingsApiControllerFactory.createControllerApi();
-    addDefaultHeadersWithKeycloak(controllerApi.getApiClient());
-    ApplicationSettingsPatchDTO applicationSettingsPatchDTO = new ApplicationSettingsPatchDTO();
-    applicationSettingsPatchDTO.setMainTenantSubdomainForSingleDomainMultitenancy(subdomain);
-    controllerApi.patchApplicationSettings(applicationSettingsPatchDTO);
-  }
-
-  private void addDefaultHeadersWithKeycloak(ApiClient apiClient) {
-    var headers = this.securityHeaderSupplier.getKeycloakAndCsrfHttpHeaders();
-    addHeaders(apiClient, headers);
-  }
-
   private void addDefaultHeaders(ApiClient apiClient) {
     var headers = this.securityHeaderSupplier.getCsrfHttpHeaders();
-    addHeaders(apiClient, headers);
-  }
-
-  private void addHeaders(ApiClient apiClient, HttpHeaders headers) {
-    Optional<Long> optionalTenant = tenantResolverService.tryResolve();
-    if (optionalTenant.isPresent()) {
-      headers.add("tenantId", optionalTenant.get().toString());
-    }
+    tenantResolverService.tryResolve().ifPresent(id -> headers.add("tenantId", id.toString()));
     headers.forEach((key, value) -> apiClient.addDefaultHeader(key, value.iterator().next()));
   }
 }

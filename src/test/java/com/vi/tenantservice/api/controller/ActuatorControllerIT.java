@@ -42,11 +42,14 @@ class ActuatorControllerIT {
 
   @Test
   void getHealtcheck_Should_return404ForEndpointsNotExposed() throws Exception {
-    mockMvc
+    // Check actual endpoint exposure independently of the deny-by-default filter, covered by
+    // TenantRouteContractTest for anonymous and authenticated requests.
+    var unfiltered = MockMvcBuilders.webAppContextSetup(context).build();
+    unfiltered
         .perform(get("/actuator/env").contentType(APPLICATION_JSON))
         .andExpect(status().isNotFound());
 
-    mockMvc
+    unfiltered
         .perform(get("/actuator/beans").contentType(APPLICATION_JSON))
         .andExpect(status().isNotFound());
   }

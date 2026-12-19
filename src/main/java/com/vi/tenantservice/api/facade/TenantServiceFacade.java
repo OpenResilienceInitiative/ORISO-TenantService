@@ -4,8 +4,8 @@ import static com.vi.tenantservice.api.util.JsonConverter.convertFromJson;
 import static com.vi.tenantservice.api.util.JsonConverter.convertToJson;
 import static java.util.Objects.nonNull;
 import static org.apache.commons.collections4.ListUtils.emptyIfNull;
-import static org.springframework.util.ObjectUtils.nullSafeEquals;
 
+import com.google.common.base.Suppliers;
 import com.google.common.collect.Lists;
 import com.vi.tenantservice.api.authorisation.Authority.AuthorityValue;
 import com.vi.tenantservice.api.converter.AvatarSetFields;
@@ -15,7 +15,6 @@ import com.vi.tenantservice.api.converter.EffectiveThemingApplier;
 import com.vi.tenantservice.api.converter.InheritedBrandingEchoStripper;
 import com.vi.tenantservice.api.converter.TenantConverter;
 import com.vi.tenantservice.api.exception.ConsultingSettingsOutcomeUnknownException;
-import com.vi.tenantservice.api.exception.ConsultingTypeCreationException;
 import com.vi.tenantservice.api.exception.TenantBadRequestException;
 import com.vi.tenantservice.api.exception.TenantIdAllocationConflictException;
 import com.vi.tenantservice.api.exception.TenantIdAllocationExhaustedException;
@@ -91,6 +90,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -220,20 +221,12 @@ public class TenantServiceFacade {
     entity.setApproved(
         reservationToken == null || tenantFacadeAuthorisationService.isPlatformAdministrator());
     TenantEntity createdTenant = createWithIdAllocationRetry(entity, reservationToken);
-    try {
-      createDefaultConsultingTypeSettings(createdTenant);
-    } catch (com.vi.tenantservice.config.security.TenantCreationContext.IssuanceException ex) {
-      performRollback(createdTenant, reservationToken);
-      throw ex;
-    } catch (ConsultingTypeCreationException ex) {
-      performRollback(createdTenant, reservationToken);
-      log.error(
-          "Error while creating consulting types for tenant with id {}", createdTenant.getId(), ex);
-      throw new TenantBadRequestException(
-          "Error while creating consulting types for tenant with id " + createdTenant.getId());
-    }
+    createDefaultConsultingTypeSettings(createdTenant, reservationToken);
     recordOnboardingDpaAcceptance(
         createdTenant, tenantDTO.getOnboardingDpaAcceptance(), reservationToken);
+    if (reservationToken != null) {
+      tenantIdAllocationService.confirmAssignment(createdTenant.getId(), reservationToken);
+    }
     recordInitialLegalState(createdTenant);
     var createdTenantDto = tenantConverter.toMultilingualDTO(createdTenant);
     tenantAdminControlsService.enrichTenantDtoWithTenantAdminControls(createdTenantDto);
@@ -322,11 +315,7 @@ public class TenantServiceFacade {
               buildOnboardingFormDataJson(acceptance)));
     } catch (RuntimeException ex) {
       performRollback(createdTenant, reservationToken);
-      log.error(
-          "Onboarding DPA acceptance could not be recorded for tenant {} — the tenant creation was"
-              + " rolled back so the acceptance is never silently lost",
-          createdTenant.getId(),
-          ex);
+      log.error("Onboarding DPA acceptance failed ({})", ex.getClass().getSimpleName());
       throw ex;
     }
   }
@@ -380,31 +369,25 @@ public class TenantServiceFacade {
   }
 
   /**
-   * Creates the tenant with authoritative ID allocation (TEN-INV-U1). In AUTO mode (no ID in the
-   * request) a lost race for the smallest free ID is retried with the next candidate; exhausting
-   * the retry budget is a server-side contention condition and surfaces as HTTP 503. A manual ID
-   * conflict is never retried and surfaces as HTTP 409.
+   * Only a race for an automatically selected ID can succeed with a new candidate (TEN-INV-U1). A
+   * requested ID or reservation is definitive. Its conflict remains HTTP 409.
    */
   private TenantEntity createWithIdAllocationRetry(TenantEntity entity, String reservationToken) {
-    boolean autoMode = entity.getId() == null;
-    int attempts = autoMode ? MAX_AUTO_ID_CREATE_ATTEMPTS : 1;
-    TenantIdAllocationConflictException lastConflict = null;
-    for (int attempt = 1; attempt <= attempts; attempt++) {
+    if (entity.getId() != null || reservationToken != null) {
+      return tenantService.create(entity, reservationToken);
+    }
+    for (int attempt = 1; ; attempt++) {
       try {
-        return tenantService.create(entity, reservationToken);
-      } catch (TenantIdAllocationConflictException ex) {
-        lastConflict = ex;
-        if (autoMode) {
-          log.info("Lost the race for an AUTO tenant ID (attempt {}), retrying", attempt);
-          entity.setId(null);
+        return tenantService.create(entity, null);
+      } catch (TenantIdAllocationConflictException conflict) {
+        if (attempt >= MAX_AUTO_ID_CREATE_ATTEMPTS) {
+          throw new TenantIdAllocationExhaustedException(
+              "Could not allocate an AUTO tenant ID after " + attempt + " attempts", conflict);
         }
+        log.info("Lost the race for an AUTO tenant ID (attempt {}), retrying", attempt);
+        entity.setId(null);
       }
     }
-    if (autoMode) {
-      throw new TenantIdAllocationExhaustedException(
-          "Could not allocate an AUTO tenant ID after " + attempts + " attempts", lastConflict);
-    }
-    throw lastConflict;
   }
 
   /**
@@ -416,17 +399,31 @@ public class TenantServiceFacade {
    * ledger row would let a second allocation hand out the same ID twice.
    */
   private void performRollback(TenantEntity createdTenant, String reservationToken) {
+    if (removeIncompleteTenant(createdTenant)) {
+      tenantIdAllocationService.rollbackAssignment(createdTenant.getId(), reservationToken);
+    }
+  }
+
+  private boolean removeIncompleteTenant(TenantEntity createdTenant) {
     try {
       tenantService.delete(createdTenant);
+      return true;
     } catch (RuntimeException ex) {
       log.error(
-          "Rollback of tenant {} could not delete the tenant row; keeping its ASSIGNED ledger row"
-              + " so the ledger stays consistent with the surviving tenant",
-          createdTenant.getId(),
-          ex);
-      return;
+          "Could not remove incomplete tenant, keeping ID assigned ({})",
+          ex.getClass().getSimpleName());
+      return false;
     }
-    tenantIdAllocationService.rollbackAssignment(createdTenant.getId(), reservationToken);
+  }
+
+  /**
+   * Do not issue assignment proof for an incomplete registration. The ledger continues to block
+   * reuse until an operator has checked the remote record. A matching proof also requires a tenant.
+   */
+  private void holdAssignmentForReconciliation(TenantEntity createdTenant) {
+    if (removeIncompleteTenant(createdTenant)) {
+      log.error("Incomplete tenant removed, ID remains assigned pending catalogue reconciliation");
+    }
   }
 
   private void populateTenantSettingsAndActivationDates(
@@ -450,36 +447,34 @@ public class TenantServiceFacade {
     tenant.setSettings(convertToJson(settings));
   }
 
-  private void createDefaultConsultingTypeSettings(TenantEntity createdTenant)
-      throws ConsultingTypeCreationException {
+  private void createDefaultConsultingTypeSettings(
+      TenantEntity createdTenant, String reservationToken) {
+    Long id = createdTenant.getId();
     try {
-      if (taskIdentity != null && taskIdentity.current("CONFIG_WIZARD")) {
-        consultingTypeService.createDefaultConsultingTypes(
-            createdTenant.getId(), creationContext.issue(createdTenant.getId()));
-      } else {
-        consultingTypeService.createDefaultConsultingTypes(createdTenant.getId());
+      var proof =
+          taskIdentity != null && taskIdentity.current("CONFIG_WIZARD")
+              ? creationContext.issue(id)
+              : null;
+      consultingTypeService.provisionNewTenant(id, proof);
+    } catch (ResponseStatusException ex) {
+      // Only compensate known refusals. A conflict can mean the catalogue already owns this ID.
+      switch (ex.getStatusCode().value()) {
+        case 400, 401, 403, 422 -> performRollback(createdTenant, reservationToken);
+        default -> holdAssignmentForReconciliation(createdTenant);
       }
+      throw ex;
+    } catch (ConsultingSettingsOutcomeUnknownException ex) {
+      holdAssignmentForReconciliation(createdTenant);
+      throw ex;
     } catch (RestClientException ex) {
-      throw new ConsultingTypeCreationException(
-          "Consulting types could not be created for tenant with id " + createdTenant.getId(), ex);
-    }
-    if (isAttemptToCreateFirstNonTechnicalTenant(createdTenant.getId())) {
-      validateSubDomain(createdTenant.getSubdomain());
-      try {
-        applicationSettingsService.saveMainTenantSubDomain(createdTenant.getSubdomain());
-      } catch (RestClientException ex) {
-        throw new ConsultingTypeCreationException(
-            "Main tenant subdomain could not be saved for tenant with id " + createdTenant.getId(),
-            ex);
-      }
-    }
-  }
-
-  private void validateSubDomain(String subdomain) {
-    Optional<String> subDomainFromUrl = subdomainExtractor.getCurrentSubdomain();
-    if (subDomainFromUrl.isPresent() && !subdomain.equals(subDomainFromUrl.get())) {
-      throw new TenantValidationException(
-          HttpStatusExceptionReason.SUBDOMAIN_IN_REQUEST_BODY_NOT_EQUAL_TO_SUBDOMAIN_IN_URL);
+      // Client setup failed before dispatch. The service wraps failures during the actual POST.
+      performRollback(createdTenant, reservationToken);
+      throw new TenantBadRequestException(
+          "Error while creating consulting types for tenant with id " + id);
+    } catch (RuntimeException beforeDispatch) {
+      // Signing, reading defaults and setting up authenticated headers can all fail locally.
+      performRollback(createdTenant, reservationToken);
+      throw beforeDispatch;
     }
   }
 
@@ -608,15 +603,6 @@ public class TenantServiceFacade {
     }
   }
 
-  private boolean isAttemptToCreateFirstNonTechnicalTenant(Long tenantId) {
-    return tenantId != 0L && multitenancyWithSingleDomain && onlyTechnicalTenantExists();
-  }
-
-  private boolean onlyTechnicalTenantExists() {
-    List<TenantData> tenants = tenantService.getAllTenantData();
-    return tenants.size() == 1 && tenants.get(0).getId().equals(0L);
-  }
-
   private void validateTenantInput(MultilingualTenantDTO tenantDTO) {
     var isoCountries = Arrays.stream(Locale.getISOLanguages()).toList();
     validateContent(tenantDTO, isoCountries);
@@ -694,52 +680,56 @@ public class TenantServiceFacade {
       // A request may already hold an old instance. Locking alone does not reread its fields.
       // Refresh before applying metadata so an omitted status keeps the latest committed value.
       entityManager.refresh(tenantById.get(), jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+      settingsTelemetry.trackWriteLockUntilCompletion();
       return updateExistingTenant(sanitizedTenantDTO, tenantById.get());
     } else {
       throw new TenantNotFoundException("Tenant with given id could not be found : " + id);
     }
   }
 
-  private Optional<FullConsultingTypeResponseDTO> updateExtendedSettingsAsConsultingType(
-      MultilingualTenantDTO sanitizedTenantDTO, Long tenantId) {
-    FullConsultingTypeResponseDTO consultingTypesByTenantId =
-        consultingTypeService.getConsultingTypesByTenantId(tenantId.intValue());
-
-    if (sanitizedTenantDTO.getSettings() != null
-        && sanitizedTenantDTO.getSettings().getExtendedSettings() != null) {
-      if (consultingTypesByTenantId == null) {
-        // A-W3: Träger created without a default consulting type have nowhere to store these
-        // settings. Create it on the first save that carries a value, instead of failing.
-        if (!hasAnyExtendedSetting(sanitizedTenantDTO.getSettings().getExtendedSettings())) {
-          return Optional.empty();
-        }
-        log.info(
-            "Creating the missing consulting type of tenant {} to store its settings", tenantId);
-        consultingTypesByTenantId = createMissingConsultingType(tenantId);
-        if (consultingTypesByTenantId == null) {
-          consultingTypesByTenantId =
-              consultingTypeService.getConsultingTypesByTenantId(tenantId.intValue());
-        }
-        if (consultingTypesByTenantId == null) {
-          // The upstream did not confirm a consulting type we could store the settings in.
-          throw new ConsultingSettingsOutcomeUnknownException(
-              new IllegalStateException(
-                  "Consulting type of tenant " + tenantId + " not found after creating it"));
-        }
+  private FullConsultingTypeResponseDTO updateExtendedSettingsAsConsultingType(
+      Long tenantId, FullConsultingTypeResponseDTO current, ConsultingTypePatchDTO requested) {
+    var changes = consultingTypePatchDTOConverter.changes(current, requested);
+    if (changes.isEmpty()) {
+      // A lookup that returned no type is a complete answer too.
+      return current;
+    }
+    if (current == null) {
+      // A-W3: create a missing type only when the request actually supplies settings.
+      current = createMissingConsultingType(tenantId);
+      if (current == null) {
+        current = readAfterUnconfirmedResponse(tenantId);
       }
-      if (extendedTenantSettingsChanged(
-          consultingTypesByTenantId, sanitizedTenantDTO.getSettings().getExtendedSettings())) {
-        return Optional.ofNullable(
-            consultingTypeService.patchConsultingType(
-                consultingTypesByTenantId.getId(),
-                consultingTypePatchDTOConverter.convertToConsultingTypeServiceModel(
-                    sanitizedTenantDTO.getSettings().getExtendedSettings())));
-      } else {
-        log.debug(
-            "Skipping consulting types update during tenant update, these settings did not change");
+      ConsultingTypeService.requireMatchingWriteResult(Math.toIntExact(tenantId), current, null);
+      changes = consultingTypePatchDTOConverter.changes(current, requested);
+      if (changes.isEmpty()) {
+        return current;
       }
     }
-    return Optional.empty();
+    // Compare submitted fields only. CTS fills in defaults for absent notifications and welcome
+    // messages. Apply the same check to an immediate reply and to a 204 readback.
+    Predicate<FullConsultingTypeResponseDTO> confirmsSettings =
+        response -> consultingTypePatchDTOConverter.changes(response, requested).isEmpty();
+    var saved =
+        consultingTypeService.patchConsultingType(
+            Math.toIntExact(tenantId), current.getId(), changes.orElseThrow(), confirmsSettings);
+    if (saved != null) {
+      return saved;
+    }
+
+    // Some upstream versions return 204. Reconcile once, never retry a write here.
+    var readBack = readAfterUnconfirmedResponse(tenantId);
+    ConsultingTypeService.requireMatchingPatchResult(
+        Math.toIntExact(tenantId), current.getId(), readBack, confirmsSettings);
+    return readBack;
+  }
+
+  private FullConsultingTypeResponseDTO readAfterUnconfirmedResponse(Long tenantId) {
+    try {
+      return consultingTypeService.getConsultingTypesByTenantId(Math.toIntExact(tenantId));
+    } catch (RestClientException | ResponseStatusException e) {
+      throw new ConsultingSettingsOutcomeUnknownException(e);
+    }
   }
 
   /**
@@ -759,29 +749,15 @@ public class TenantServiceFacade {
     }
   }
 
-  private static boolean hasAnyExtendedSetting(ConsultingTypePatchDTO extendedSettings) {
-    var welcomeMessage = extendedSettings.getWelcomeMessage();
-    return extendedSettings.getLanguageFormal() != null
-        || extendedSettings.getIsVideoCallAllowed() != null
-        || extendedSettings.getSendFurtherStepsMessage() != null
-        || extendedSettings.getNotifications() != null
-        || (welcomeMessage != null
-            && (welcomeMessage.getSendWelcomeMessage() != null
-                || welcomeMessage.getWelcomeMessageText() != null));
-  }
-
-  private boolean extendedTenantSettingsChanged(
-      FullConsultingTypeResponseDTO consultingTypesByTenantId,
-      ConsultingTypePatchDTO newExtendedTenantSettings) {
-    ConsultingTypePatchDTO existingExtendedTenantSettings =
-        consultingTypePatchDTOConverter.convertConsultingTypePatchDTO(consultingTypesByTenantId);
-    return !nullSafeEquals(newExtendedTenantSettings, existingExtendedTenantSettings);
-  }
-
   private MultilingualTenantDTO updateExistingTenant(
       MultilingualTenantDTO sanitizedTenantDTO, TenantEntity existingTenantEntity) {
     subdomainValidator.validateOnUpdate(
         sanitizedTenantDTO.getSubdomain(), existingTenantEntity.getSubdomain());
+    // One snapshot for this save. The legal permission, inherited branding and subdomain
+    // validation must agree, even if application settings change between requests.
+    var settings = Suppliers.memoize(applicationSettingsService::getApplicationSettings);
+    Supplier<String> mainSubdomain =
+        () -> settings.get().getMainTenantSubdomainForSingleDomainMultitenancy().getValue();
     // Before the permission check: branding the form merely echoed from the platform is no change.
     // Only a submitted theme can echo platform branding; metadata-only updates never read tenant 0.
     Theming effectivePlatformTheming = null;
@@ -793,7 +769,8 @@ public class TenantServiceFacade {
               platform ->
                   inheritedBrandingEchoStripper.strip(
                       sanitizedTenantDTO.getTheming(), existingTenantEntity, platform));
-      effectivePlatformTheming = getPlatformTheming(translationService.getCurrentLanguageContext());
+      effectivePlatformTheming =
+          getPlatformTheming(translationService.getCurrentLanguageContext(), mainSubdomain);
       inheritedBrandingEchoStripper.stripInheritedColours(
           sanitizedTenantDTO.getTheming(), existingTenantEntity, effectivePlatformTheming);
     }
@@ -801,8 +778,19 @@ public class TenantServiceFacade {
     // value (an older Admin never sends them). After the echo stripping, so an inherited echo
     // still reads as unset; before the permission check, so a kept value is no change.
     AvatarSetFields.keepOmitted(sanitizedTenantDTO.getTheming(), existingTenantEntity);
+    var tenantId = existingTenantEntity.getId();
+    // Per save only. Authorization sometimes needs the value first. Guava also memoizes null.
+    var current =
+        Suppliers.memoize(
+            () -> consultingTypeService.getConsultingTypesByTenantId(Math.toIntExact(tenantId)));
     tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-        sanitizedTenantDTO, existingTenantEntity);
+        sanitizedTenantDTO,
+        existingTenantEntity,
+        () ->
+            Optional.ofNullable(current.get())
+                .map(FullConsultingTypeResponseDTO::getLanguageFormal)
+                .orElse(null),
+        settings);
     // Grautonwärme: after the permission check, which must see a reset (the platform value) as a
     // change; null/absent keeps the stored value, the platform value becomes null ("inherit").
     inheritedBrandingEchoStripper.resolveGreyWarmth(
@@ -830,9 +818,14 @@ public class TenantServiceFacade {
     var entityToSave = updatedEntity;
     updatedEntity =
         tenantLegalVersionService.saveRecordingPublications(
-            publishedBefore, () -> tenantService.update(entityToSave));
+            publishedBefore, () -> tenantService.update(entityToSave, mainSubdomain));
     var confirmedConsultingType =
-        updateExtendedSettingsAsConsultingType(sanitizedTenantDTO, existingTenantEntity.getId());
+        updateExtendedSettingsAsConsultingType(
+            tenantId,
+            current.get(),
+            sanitizedTenantDTO.getSettings() == null
+                ? null
+                : sanitizedTenantDTO.getSettings().getExtendedSettings());
     log.info("Tenant with id {} updated", existingTenantEntity.getId());
     return getConvertedAndEnrichedTenant(updatedEntity, confirmedConsultingType);
   }
@@ -1144,20 +1137,16 @@ public class TenantServiceFacade {
   }
 
   private MultilingualTenantDTO getConvertedAndEnrichedTenant(TenantData tenantEntity) {
-    return getConvertedAndEnrichedTenant(tenantEntity, Optional.empty());
+    return getConvertedAndEnrichedTenant(
+        tenantEntity,
+        consultingTypeService.getConsultingTypesByTenantId(Math.toIntExact(tenantEntity.getId())));
   }
 
   private MultilingualTenantDTO getConvertedAndEnrichedTenant(
-      TenantData tenantEntity, Optional<FullConsultingTypeResponseDTO> confirmedConsultingType) {
+      TenantData tenantEntity, FullConsultingTypeResponseDTO consultingType) {
     var multilingualTenantDTO = tenantConverter.toMultilingualDTO(tenantEntity);
     tenantAdminControlsService.enrichTenantDtoWithTenantAdminControls(multilingualTenantDTO);
     enrichWithAdminDataIfSuperadmin(multilingualTenantDTO);
-    // A confirmed PATCH already has the same response shape as the readback.
-    var consultingType =
-        confirmedConsultingType.orElseGet(
-            () ->
-                consultingTypeService.getConsultingTypesByTenantId(
-                    tenantEntity.getId().intValue()));
     enrichWithConsultingTypeSettings(multilingualTenantDTO, consultingType);
     return multilingualTenantDTO;
   }
@@ -1490,6 +1479,12 @@ public class TenantServiceFacade {
    * so mail keeps its neutral black default (#328, decision 1).
    */
   private Theming getPlatformTheming(String lang) {
+    // Public reads can fall back to technical branding. A single-domain save needs the main
+    // subdomain for validation and must not retry a failed lookup under different settings.
+    return getPlatformTheming(lang, this::readMainTenantSubdomain);
+  }
+
+  private Theming getPlatformTheming(String lang, Supplier<String> mainSubdomain) {
     Theming technical =
         tenantService
             .findRestrictedTenantDataById((long) TECHNICAL_TENANT_ID)
@@ -1498,7 +1493,7 @@ public class TenantServiceFacade {
     if (technical != null && hasAllImagesAndColours(technical)) {
       return technical;
     }
-    Theming mainTenantBranding = getMainTenantBranding(lang);
+    Theming mainTenantBranding = getMainTenantBranding(lang, mainSubdomain);
     if (mainTenantBranding == null) {
       return technical;
     }
@@ -1524,7 +1519,7 @@ public class TenantServiceFacade {
    * platform branding. Best effort -- an unreachable settings service must not break a public
    * tenant lookup.
    */
-  private Theming getMainTenantBranding(String lang) {
+  private Theming getMainTenantBranding(String lang, Supplier<String> mainSubdomain) {
     if (!multitenancyWithSingleDomain) {
       return null;
     }
@@ -1533,7 +1528,7 @@ public class TenantServiceFacade {
     if (ttlNanos > 0 && cached != null && System.nanoTime() - cached.loadedAtNanos() < ttlNanos) {
       return cached.images();
     }
-    String mainTenantSubdomain = readMainTenantSubdomain();
+    String mainTenantSubdomain = mainSubdomain.get();
     if (mainTenantSubdomain == SETTINGS_UNAVAILABLE) {
       // Not cached: an outage must not hide the main tenant's branding for a whole TTL, and a
       // Träger save in that window would keep an echoed colour as its own.
@@ -1745,7 +1740,10 @@ public class TenantServiceFacade {
   public Map<String, Object> findTenantsExceptTechnicalByInfix(
       String infix, int pageNumber, Integer pageSize, String fieldName, boolean isAscending) {
     var direction = isAscending ? Direction.ASC : Direction.DESC;
-    var pageRequest = PageRequest.of(pageNumber, pageSize, direction, fieldName);
+    var pageRequest =
+        "id".equals(fieldName)
+            ? PageRequest.of(pageNumber, pageSize, direction, "id")
+            : PageRequest.of(pageNumber, pageSize, direction, fieldName, "id");
     var tokens = TenantSearchText.tokens(infix);
     var tenantRestriction = tenantFacadeAuthorisationService.tenantRestrictionForSearch();
     boolean mayBatchEmails =

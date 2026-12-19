@@ -1,0 +1,77 @@
+openapi: 3.0.1
+info:
+  title: Tenant administration operations
+  version: 1.0.0
+  description: >-
+    TenantController implements these operations directly. This provider contract stays
+    separate from the generated interfaces to avoid registering a second handler.
+security:
+  - bearerAuth: []
+paths:
+  /tenantadmin/statistics/names:
+    get:
+      operationId: getTenantStatisticsNames
+      summary: List tenant names for platform statistics
+      description: >-
+        Available to human platform administrators and statistics readers for tenant 0.
+        The technical tenant is excluded. Rows are ordered by name and then by ID.
+      responses:
+        '200':
+          description: Tenant IDs and names
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name]
+                  properties:
+                    id:
+                      type: integer
+                      format: int64
+                    name:
+                      type: string
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Caller cannot read the platform statistics directory
+  /tenant/{id}:
+    delete:
+      operationId: deleteTenant
+      summary: Mark a tenant and its contents for deletion
+      description: >-
+        A human platform administrator initiates deletion. The tenant is deactivated before
+        the downstream cascade. A subsequent call can retry that cascade. Nightly jobs
+        remove the marked rows after their dependencies are gone.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '202':
+          description: Deletion accepted, including any items the cascade could not mark
+          content:
+            application/json:
+              schema:
+                $ref: '../services/useradminservice.yaml#/components/schemas/TenantDeletionResultDTO'
+        '400':
+          description: Invalid ID or technical tenant
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Caller is not a human platform administrator
+        '404':
+          description: Tenant does not exist
+        '409':
+          description: The main tenant in a single-domain installation cannot be deleted
+        '503':
+          description: Main tenant verification or downstream cascade unavailable
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

@@ -889,7 +889,6 @@ components:
           format: int64
           example: 12
         dataProtection:
-          type: object
           $ref: '#/components/schemas/DataProtectionDTO'
         agencyLogo:
           type: string
@@ -907,13 +906,10 @@ components:
             - ALTERNATIVE_REPRESENTATIVE
             - DATA_PROTECTION_OFFICER
         agencyDataProtectionResponsibleContact:
-          type: object
           $ref: '#/components/schemas/DataProtectionContactDTO'
         alternativeDataProtectionRepresentativeContact:
-          type: object
           $ref: '#/components/schemas/DataProtectionContactDTO'
         dataProtectionOfficerContact:
-          type: object
           $ref: '#/components/schemas/DataProtectionContactDTO'
     DataProtectionContactDTO:
       type: object
@@ -1034,7 +1030,6 @@ components:
               - SELF_COUNSELLING
               - PARENTAL_COUNSELLING
         dataProtection:
-          type: object
           $ref: '#/components/schemas/DataProtectionDTO'
         agencyLogo:
           type: string
@@ -1130,7 +1125,6 @@ components:
               - SELF_COUNSELLING
               - PARENTAL_COUNSELLING
         dataProtection:
-          type: object
           $ref: '#/components/schemas/DataProtectionDTO'
         agencyLogo:
           type: string

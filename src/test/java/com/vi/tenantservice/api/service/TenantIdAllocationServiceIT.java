@@ -22,6 +22,9 @@ import java.util.stream.LongStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
@@ -132,6 +135,54 @@ class TenantIdAllocationServiceIT {
   void release_Should_returnFalse_When_noOpenReservationExists() {
     assertThat(allocationService.release(21L)).isFalse();
     assertThat(allocationService.release(30L)).isFalse();
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(longs = 40L)
+  void aReservationProofCannotBeUsedToCreateAnUnrelatedTenant(Long targetId) {
+    var proof = allocationService.reserve(41L, "original-owner").getToken();
+    var entity = TenantEntity.builder().id(targetId).build();
+
+    assertThatThrownBy(
+            () -> inTransaction(() -> allocationService.assignIdForNewTenant(entity, proof)))
+        .isInstanceOf(TenantIdAllocationConflictException.class);
+
+    assertThat(allocationService.hasMatchingOpenReservation(41L, proof)).isTrue();
+    assertThat(reservationRepository.findAllLedgerIds()).containsExactly(41L);
+  }
+
+  @Test
+  void consumingAnInvitationDoesNotConfirmAnIncompleteAssignment() {
+    var proof = allocationService.reserve(40L, "original-owner").getToken();
+    inTransaction(
+        () -> {
+          allocationService.assignIdForNewTenant(TenantEntity.builder().id(40L).build(), proof);
+          insertTenant(40L);
+        });
+
+    assertThat(allocationService.getStatus(40L)).isEqualTo(TenantIdAllocationStatus.ASSIGNED);
+    assertThat(allocationService.hasMatchingOpenReservation(40L, proof)).isFalse();
+    assertThat(allocationService.hasMatchingAssignment(40L, proof)).isFalse();
+  }
+
+  @Test
+  void confirmationRequiresTheOriginalPendingAssignmentAndAnExistingTenant() {
+    var proof = allocationService.reserve(40L, "original-owner").getToken();
+    var entity = TenantEntity.builder().id(40L).build();
+    inTransaction(() -> allocationService.assignIdForNewTenant(entity, proof));
+    assertThatThrownBy(() -> allocationService.confirmAssignment(40L, proof))
+        .isInstanceOf(TenantIdAllocationConflictException.class);
+    insertTenant(40L);
+    assertThatThrownBy(() -> allocationService.confirmAssignment(40L, "other"))
+        .isInstanceOf(TenantIdAllocationConflictException.class);
+    assertThat(allocationService.hasMatchingAssignment(40L, proof)).isFalse();
+
+    allocationService.confirmAssignment(40L, proof);
+    assertThat(allocationService.hasMatchingAssignment(40L, proof)).isTrue();
+    assertThatThrownBy(() -> allocationService.confirmAssignment(40L, proof))
+        .isInstanceOf(TenantIdAllocationConflictException.class);
+    assertThat(allocationService.hasMatchingAssignment(40L, proof)).isTrue();
   }
 
   @Test

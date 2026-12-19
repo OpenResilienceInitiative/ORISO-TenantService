@@ -84,6 +84,11 @@ public interface TenantRepository
   @Query("SELECT t.id FROM TenantEntity t WHERE t.subdomain = :subdomain")
   Long findIdBySubdomain(@Param("subdomain") String subdomain);
 
+  @Query(
+      "SELECT COUNT(t) > 0 FROM TenantEntity t WHERE t.id = 0"
+          + " AND NOT EXISTS (SELECT other.id FROM TenantEntity other WHERE other.id <> 0)")
+  boolean onlyTechnicalTenantExists();
+
   @Query("SELECT t.id FROM TenantEntity t")
   List<Long> findAllIds();
 

@@ -11,6 +11,12 @@ paths:
       tags:
         - tenant-controller
       summary: 'Creates a new tenant [Authorization: Role: tenant-admin]'
+      description: >-
+        The tenant and the catalogue are separate writes. A local configuration
+        failure or a confirmed catalogue refusal (400, 401, 403 or 422) triggers
+        compensation. A consumed invitation reservation is restored only after
+        the tenant row has been removed. For a conflict or an unconfirmed remote
+        write, check the tenant, its ID allocation and the catalogue before retrying.
       operationId: createTenant
       requestBody:
         content:
@@ -33,13 +39,28 @@ paths:
                 type: string
         401:
           description: UNAUTHORIZED - no/invalid Keycloak token
+        403:
+          description: The caller or the provisioning request was not authorized.
         409:
-          description: CONFLICT - the requested tenant ID is already assigned or reserved
+          description: The tenant ID is already assigned, reserved or in use in the catalogue.
+        422:
+          description: The catalogue refused the supplied settings.
         500:
           description: INTERNAL SERVER ERROR - server encountered unexpected condition
+        502:
+          description: >-
+            The remote write may have succeeded. The ID stays assigned.
+            Check the persisted state before deciding whether to resubmit.
+          headers:
+            X-Reason:
+              description: The result of a catalogue or main subdomain write could not be established.
+              schema:
+                type: string
+                enum: [CONSULTING_SETTINGS_OUTCOME_UNKNOWN]
         503:
-          description: SERVICE UNAVAILABLE - AUTO tenant ID allocation exhausted its retry
-            budget under contention; retry later
+          description: >-
+            Automatic ID allocation exhausted its retry budget or the catalogue
+            was unavailable. Check for an existing tenant before retrying.
     get:
       tags:
         - tenant-controller
@@ -86,11 +107,14 @@ paths:
             minimum: 1
         - name: perPage
           in: query
-          description: Number of items returned per page
+          description: >-
+            Request 1 to 10000 tenants per page. The default is 10. Values outside
+            this range return HTTP 400. Equal sort values use tenant ID in the same direction.
           schema:
             type: integer
             default: 10
             minimum: 1
+            x-server-maximum: 10000
         - name: field
           in: query
           description: field to sort by
@@ -115,7 +139,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/TenantsSearchResultDTO'
         400:
-          description: BAD REQUEST - invalid/incomplete request or body object
+          description: Invalid search parameters, including perPage outside 1 to 10000
         401:
           description: UNAUTHORIZED - no/invalid role/authorization
         500:
@@ -816,6 +840,10 @@ paths:
         - tenant-controller
       summary: 'Updates a tenant [Authorization: Role: tenant-admin or single-tenant-admin]'
       operationId: updateTenant
+      description: >-
+        Omitted extended settings retain the current consulting type values. A successful
+        write returns the confirmed consulting settings. If a remote write has an unknown
+        outcome, reload the tenant and check those values before retrying.
       parameters:
         - name: id
           in: path
@@ -851,8 +879,9 @@ paths:
           description: INTERNAL SERVER ERROR - server encountered unexpected condition
         502:
           description: >-
-            ConsultingTypeService did not confirm the update. TenantService rolled back its
-            changes. Check the current consulting settings before retrying.
+            ConsultingTypeService did not supply a usable result. TenantService rolled back
+            its local changes. If X-Reason reports an unknown outcome, the remote write may
+            already have committed. Check the current consulting settings before retrying.
           headers:
             X-Reason:
               description: The outcome of the consulting settings write is unknown.
@@ -923,7 +952,7 @@ paths:
     get:
       tags:
         - tenant-controller
-      summary: Check whether the original reservation became an existing tenant
+      summary: Check whether the original reservation completed tenant onboarding
       operationId: checkTenantIdAssignmentProof
       parameters:
         - name: id
@@ -942,7 +971,7 @@ paths:
             minLength: 1
       responses:
         204:
-          description: The proof matches the assignment of an existing tenant.
+          description: The proof matches an existing tenant after catalogue provisioning and any required DPA acceptance.
         400:
           description: Missing or blank reservation proof or invalid tenant ID.
         401:
@@ -950,7 +979,7 @@ paths:
         403:
           description: Caller is not authorized to check tenant ID assignments.
         404:
-          description: No existing tenant has an assignment matching the proof.
+          description: No completed assignment matches the proof. A pending assignment can still hold the ID.
         500:
           description: Assignment check could not be completed.
       security:
@@ -2509,7 +2538,7 @@ components:
               description: Token of an open tenant ID reservation. When creating a tenant with
                 a reserved ID, the matching token proves ownership of the reservation, which is
                 then consumed atomically with the creation. Without a matching token a reserved
-                ID is rejected with a conflict.
+                ID is rejected with a conflict. A supplied token requires the ID of its open reservation.
             licensing:
               $ref: '#/components/schemas/Licensing'
             theming:
@@ -4232,7 +4261,11 @@ components:
           example: "notifications@oriso.org"
         emailThemeColor:
           type: string
-          example: "#0f3b8f"
+          deprecated: true
+          description: >-
+            Retired (ORISO-Frontend#2926): ignored on write and never returned. A Träger's mails
+            take their accent from theming.primaryColor. Kept only so existing clients stay
+            source compatible.
 
     MultilingualContent:
       type: object
