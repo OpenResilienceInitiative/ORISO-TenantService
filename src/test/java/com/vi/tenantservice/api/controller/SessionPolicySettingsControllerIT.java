@@ -42,6 +42,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -264,6 +265,42 @@ class SessionPolicySettingsControllerIT {
     mvc.perform(put(URL).contentType(APPLICATION_JSON).content(CHANGED))
         .andExpect(status().isUnauthorized());
     mvc.perform(get(URL).with(admin(0))).andExpect(jsonPath("$.revision").value(0));
+  }
+
+  /**
+   * The security filter chain denies every route it does not list (ORISO-TenantService#442). Each
+   * session-policy route must pass that chain for the platform administrator and still be refused
+   * for a caller without the authority (403) and for a request without a token (401).
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "GET, /tenantadmin/controls/session-policy",
+    "PUT, /tenantadmin/controls/session-policy",
+    "GET, /tenantadmin/controls/session-policy/history"
+  })
+  void eachRouteIsReachableForThePlatformAdministratorAndRefusedWithoutTheRole(
+      String method, String path) throws Exception {
+    mvc.perform(route(method, path).with(admin(0))).andExpect(status().isOk());
+    mvc.perform(route(method, path).with(withoutPlatformAuthority()))
+        .andExpect(status().isForbidden());
+    mvc.perform(route(method, path)).andExpect(status().isUnauthorized());
+  }
+
+  private static MockHttpServletRequestBuilder route(String method, String path) {
+    return "PUT".equals(method)
+        ? put(path).contentType(APPLICATION_JSON).content(CHANGED)
+        : get(path);
+  }
+
+  private static RequestPostProcessor withoutPlatformAuthority() {
+    return jwt()
+        .jwt(
+            token ->
+                token
+                    .claim("tenantId", 0L)
+                    .claim("username", "platform-admin")
+                    .claim("realm_access", Map.of("roles", List.of("tenant-admin"))))
+        .authorities(new SimpleGrantedAuthority("AUTHORIZATION_GET_TENANT"));
   }
 
   @Test
