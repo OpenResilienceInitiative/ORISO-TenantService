@@ -2,6 +2,7 @@ package com.vi.tenantservice.config.security;
 
 import com.google.common.collect.Lists;
 import com.vi.tenantservice.api.authorisation.RoleAuthorizationAuthorityMapper;
+import com.vi.tenantservice.api.tenant.TenantIdClaim;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Map;
@@ -44,26 +45,17 @@ public class AuthorisationService {
         && authorizedParty.equals(clientId);
   }
 
+  /** Task tokens need no tenant, but an invalid claim cannot become a tenant header. */
+  public void validateOptionalTenantClaim() {
+    TenantIdClaim.read(getPrincipal());
+  }
+
   public Optional<Long> findTenantIdInAccessToken() {
-    Jwt principal = getPrincipal();
-    Object tenantIdClaim = principal.getClaims().get("tenantId");
-    if (tenantIdClaim == null) {
+    var tenantId = TenantIdClaim.read(getPrincipal());
+    if (tenantId.isEmpty()) {
       throw new AccessDeniedException("tenantId attribute not found in the access token");
     }
-
-    Long tenantId;
-    if (tenantIdClaim instanceof Long) {
-      tenantId = (Long) tenantIdClaim;
-    } else if (tenantIdClaim instanceof Integer) {
-      tenantId = Long.valueOf((Integer) tenantIdClaim);
-    } else if (tenantIdClaim instanceof String) {
-      tenantId = Long.parseLong((String) tenantIdClaim);
-    } else {
-      throw new AccessDeniedException(
-          "Unsupported tenantId claim type: " + tenantIdClaim.getClass());
-    }
-
-    return Optional.of(tenantId);
+    return tenantId;
   }
 
   public String getUsername() {

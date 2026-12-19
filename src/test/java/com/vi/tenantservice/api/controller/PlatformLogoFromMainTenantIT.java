@@ -1,6 +1,8 @@
 package com.vi.tenantservice.api.controller;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -13,21 +15,27 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.vi.tenantservice.TenantServiceApplication;
 import com.vi.tenantservice.api.config.apiclient.ApplicationSettingsApiControllerFactory;
 import com.vi.tenantservice.api.config.apiclient.ConsultingTypeServiceApiControllerFactory;
+import com.vi.tenantservice.api.model.Theming;
 import com.vi.tenantservice.api.service.consultingtype.ApplicationSettingsService;
 import com.vi.tenantservice.api.service.consultingtype.ConsultingTypeService;
 import com.vi.tenantservice.api.service.consultingtype.UserAdminService;
 import com.vi.tenantservice.api.service.httpheader.SecurityHeaderSupplier;
 import com.vi.tenantservice.api.tenant.SubdomainExtractor;
 import com.vi.tenantservice.api.tenant.TenantResolverService;
+import com.vi.tenantservice.api.util.MultilingualTenantTestDataBuilder;
 import com.vi.tenantservice.applicationsettingsservice.generated.web.model.ApplicationSettingsDTO;
+import com.vi.tenantservice.applicationsettingsservice.generated.web.model.FeatureToggleDTO;
 import com.vi.tenantservice.applicationsettingsservice.generated.web.model.SettingDTO;
 import com.vi.tenantservice.config.security.AuthorisationService;
 import java.util.Base64;
+import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.jdbc.Sql;
@@ -100,6 +108,53 @@ class PlatformLogoFromMainTenantIT {
         "UPDATE TENANT SET theming_logo = ?, theming_association_logo = NULL WHERE id = ?",
         logo,
         tenantId);
+  }
+
+  @Test
+  void oneFreshReadPerSaveCoversBrandingLegalPermissionsAndSubdomainValidation() throws Exception {
+    when(authorisationService.findTenantIdInAccessToken()).thenReturn(Optional.of(1L));
+    when(authorisationService.hasRole("single-tenant-admin")).thenReturn(true);
+    var admin = jwt().authorities(new SimpleGrantedAuthority("AUTHORIZATION_UPDATE_TENANT"));
+    var settings =
+        new ApplicationSettingsDTO()
+            .mainTenantSubdomainForSingleDomainMultitenancy(new SettingDTO().value("happylife"))
+            .legalContentChangesBySingleTenantAdminsAllowed(new FeatureToggleDTO().value(true));
+    when(applicationSettingsService.getApplicationSettings()).thenReturn(settings);
+    var request =
+        new MultilingualTenantTestDataBuilder()
+            .tenantDTO()
+            .withLicensing(5)
+            .withSubdomain("happylife")
+            .withTranslatedImpressum("de", "New imprint");
+    request.build().setTheming(new Theming());
+    request.build().getContent().setPrivacy(Map.of("de", "New privacy"));
+    request.build().getContent().setTermsAndConditions(Map.of("de", "New terms"));
+
+    mvc.perform(
+            put("/tenantadmin/1")
+                .with(admin)
+                .contentType("application/json")
+                .content(request.jsonify()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.subdomain").value("happylife"))
+        .andExpect(jsonPath("$.content.impressum.de").value("New imprint"))
+        .andExpect(jsonPath("$.content.privacy.de").value("New privacy"))
+        .andExpect(jsonPath("$.content.termsAndConditions.de").value("New terms"));
+    verify(applicationSettingsService).getApplicationSettings();
+
+    var revoked =
+        new ApplicationSettingsDTO()
+            .mainTenantSubdomainForSingleDomainMultitenancy(new SettingDTO().value("happylife"))
+            .legalContentChangesBySingleTenantAdminsAllowed(new FeatureToggleDTO().value(false));
+    when(applicationSettingsService.getApplicationSettings()).thenReturn(revoked);
+    request.build().getContent().setPrivacy(Map.of("de", "Should be denied"));
+    mvc.perform(
+            put("/tenantadmin/1")
+                .with(admin)
+                .contentType("application/json")
+                .content(request.jsonify()))
+        .andExpect(status().isForbidden());
+    verify(applicationSettingsService, times(2)).getApplicationSettings();
   }
 
   @Test

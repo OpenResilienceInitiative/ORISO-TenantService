@@ -32,17 +32,26 @@ Primary layers:
 
 ## API
 
-The OpenAPI contract is in `api/tenantservice.yaml`.
+The generated API is defined in `api/tenantservice.yaml`. The provider contracts for
+handwritten routes live beside it in `api/`.
 
 Main endpoint groups:
 
 - `/tenantadmin` - tenant administration.
-- `/tenantadmin/search` - paginated tenant admin search.
+- `/tenantadmin/search` - paginated tenant admin search. The default is 10 rows and the server accepts `perPage` from 1 to 10,000. Values outside that range return HTTP 400.
 - `/tenant` and `/tenant/{id}` - authenticated tenant reads.
-- `/tenant/public/**` - restricted public tenant metadata.
+- `/tenant/public/` and its declared operations - restricted tenant metadata, branding and public DPA flows.
 - `/tenant/access` - checks whether the current user can access a tenant context.
 
-`TenantController` also contains a handwritten `DELETE /tenant/{id}` endpoint. If generated clients need this operation, add it to `api/tenantservice.yaml`.
+`api/tenant-admin-manual.yaml` describes tenant deletion and the platform statistics
+name lookup. `TenantRouteContractTest` compares the Spring application mappings
+with the provider files and a small set of task and operational exceptions.
+
+A `PUT /tenantadmin/{id}` can fail after ConsultingTypeService has committed a change.
+On HTTP 502 with `X-Reason: CONSULTING_SETTINGS_OUTCOME_UNKNOWN`, reload the tenant,
+compare its settings with the intended change, then retry only if appropriate.
+[Verification and rollout notes](docs/agent-tasks/2026-12-17_tenant-settings/04-test-evidence.md)
+cover the local transaction and the remote service boundary.
 
 ## Authentication and Tenant Context
 
@@ -50,7 +59,7 @@ The service uses Keycloak/OAuth2 JWT authentication through Spring Security.
 
 Role and permission flow:
 
-1. `WebSecurityConfig` configures stateless JWT resource-server authentication.
+1. `WebSecurityConfig` lists public and authenticated HTTP methods and paths. It denies unlisted requests. See the [access inventory](docs/agent-tasks/2026-12-17_tenant-settings/05-security-review.md).
 2. `JwtAuthConverter` reads realm roles from the JWT.
 3. `RoleAuthorizationAuthorityMapper` maps ORISO roles into local `AUTHORIZATION_*` authorities.
 4. `@PreAuthorize` rules on `TenantController` protect tenant and tenant-admin operations.

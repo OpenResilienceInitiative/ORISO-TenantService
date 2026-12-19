@@ -4,13 +4,14 @@ import com.vi.tenantservice.api.config.apiclient.ApplicationSettingsApiControlle
 import com.vi.tenantservice.api.service.httpheader.SecurityHeaderSupplier;
 import com.vi.tenantservice.api.tenant.TenantResolverService;
 import com.vi.tenantservice.applicationsettingsservice.generated.web.ApplicationsettingsControllerApi;
-import com.vi.tenantservice.applicationsettingsservice.generated.web.model.ApplicationSettingsPatchDTO;
+import com.vi.tenantservice.applicationsettingsservice.generated.web.model.ApplicationSettingsDTO;
+import com.vi.tenantservice.applicationsettingsservice.generated.web.model.SettingDTO;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -59,20 +60,24 @@ class ApplicationSettingsServiceTest {
   }
 
   @Test
-  void saveMainTenantSubDomain_Should_SendProviderContractValue() {
+  void theSettingsReadForwardsTheResolvedTenantWithoutWritingThePlatformDomain() {
     Mockito.when(applicationSettingsApiControllerFactory.createControllerApi())
         .thenReturn(applicationsettingsControllerApi);
     Mockito.when(applicationsettingsControllerApi.getApiClient()).thenReturn(apiClient);
-    Mockito.when(this.securityHeaderSupplier.getKeycloakAndCsrfHttpHeaders())
-        .thenReturn(new HttpHeaders());
+    Mockito.when(securityHeaderSupplier.getCsrfHttpHeaders()).thenReturn(new HttpHeaders());
+    Mockito.when(tenantResolverService.tryResolve()).thenReturn(Optional.of(11L));
+    var settings =
+        new ApplicationSettingsDTO()
+            .mainTenantSubdomainForSingleDomainMultitenancy(new SettingDTO().value("main"));
+    Mockito.when(applicationsettingsControllerApi.getApplicationSettings()).thenReturn(settings);
 
-    applicationSettingsService.saveMainTenantSubDomain("main");
+    var response = applicationSettingsService.getApplicationSettings();
 
-    ArgumentCaptor<ApplicationSettingsPatchDTO> patch =
-        ArgumentCaptor.forClass(ApplicationSettingsPatchDTO.class);
-    Mockito.verify(applicationsettingsControllerApi).patchApplicationSettings(patch.capture());
     Assertions.assertEquals(
-        "main", patch.getValue().getMainTenantSubdomainForSingleDomainMultitenancy());
+        "main", response.getMainTenantSubdomainForSingleDomainMultitenancy().getValue());
+    Mockito.verify(apiClient).addDefaultHeader("tenantId", "11");
+    Mockito.verify(applicationsettingsControllerApi, Mockito.never())
+        .patchApplicationSettings(Mockito.any());
   }
 
   @AfterEach

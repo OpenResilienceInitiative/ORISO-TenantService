@@ -45,9 +45,15 @@ public class TenantIdReservationEntity implements Persistable<Long> {
   @Column(name = "status", nullable = false, length = 16)
   private TenantIdReservationStatus status;
 
+  /** Until provisioning and any required DPA signature finish, the ID is held without proof. */
+  @Column(name = "assignment_pending", nullable = false)
+  private boolean assignmentPending;
+
+  @ToString.Exclude
   @Column(name = "token", nullable = false, unique = true, length = 36)
   private String token;
 
+  @ToString.Exclude
   @Column(name = "reserved_by")
   private String reservedBy;
 

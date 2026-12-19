@@ -53,6 +53,17 @@ class TenantIdAllocationServiceTest {
   }
 
   @Test
+  void diagnosticsDoNotExposeTheReservationProofOrItsOwner() {
+    var row =
+        TenantIdReservationEntity.builder()
+            .tenantId(11L)
+            .token("private-proof")
+            .reservedBy("private-owner")
+            .build();
+    assertThat(row.toString()).doesNotContain("private-proof", "private-owner");
+  }
+
+  @Test
   void reserve_Should_throwConflict_When_manualInsertLosesOnDuplicateKey() {
     when(reservationRepository.saveAndFlush(any()))
         .thenThrow(new DataIntegrityViolationException("duplicate key"));

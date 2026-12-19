@@ -359,8 +359,7 @@ class TenantConverterTest {
                 .secure(false)
                 .username("smtp-user")
                 .password("smtp-pass")
-                .from("notifications@example.org")
-                .emailThemeColor("#123456"));
+                .from("notifications@example.org"));
 
     TenantEntity entity = tenantConverter.toEntity(tenantDTO);
 
@@ -370,13 +369,9 @@ class TenantConverterTest {
 
     // then
     assertThat(restrictedTenantDTO.getSettings().getFeatureToolsOICDToken()).isNull();
-    assertThat(restrictedTenantDTO.getSettings().getSmtp()).isNotNull();
-    assertThat(restrictedTenantDTO.getSettings().getSmtp().getHost()).isEqualTo("smtp.example.org");
-    assertThat(restrictedTenantDTO.getSettings().getSmtp().getPort()).isEqualTo(587);
-    assertThat(restrictedTenantDTO.getSettings().getSmtp().getFrom())
-        .isEqualTo("notifications@example.org");
-    assertThat(restrictedTenantDTO.getSettings().getSmtp().getUsername()).isNull();
-    assertThat(restrictedTenantDTO.getSettings().getSmtp().getPassword()).isNull();
+    // ORISO-Frontend#2926: no public reader needs a Träger's own mail server; host, port and
+    // sender of it are nobody's business on the unauthenticated endpoint.
+    assertThat(restrictedTenantDTO.getSettings().getSmtp()).isNull();
   }
 
   @Test
@@ -541,6 +536,33 @@ class TenantConverterTest {
     assertThat(converted.getPermissionPolicies()).isEqualTo(controls.getPermissionPolicies());
   }
 
+  // ORISO-Frontend#2926: the API keeps emailThemeColor as deprecated for source compatibility;
+  // a value an older Admin still sends is neither stored nor returned.
+  @Test
+  void retiredEmailThemeColor_should_beNeitherStoredNorReturned() {
+    MultilingualTenantDTO tenantDTO =
+        new MultilingualTenantTestDataBuilder()
+            .tenantDTO()
+            .withContent()
+            .withTheming()
+            .withLicensing()
+            .withSettings()
+            .build();
+    tenantDTO
+        .getSettings()
+        .smtp(new SmtpConfig().enabled(true).host("smtp.example.org").emailThemeColor("#0f3b8f"));
+
+    TenantEntity entity = tenantConverter.toEntity(tenantDTO);
+
+    assertThat(entity.getSettings()).doesNotContain("emailThemeColor");
+    assertThat(tenantConverter.toDTO(entity, TenantConverter.DE).getSettings().getSmtp())
+        .satisfies(
+            smtp -> {
+              assertThat(smtp.getHost()).isEqualTo("smtp.example.org");
+              assertThat(smtp.getEmailThemeColor()).isNull();
+            });
+  }
+
   @Test
   void toDTO_should_neverExposeSmtpPassword_butReportPasswordSet() {
     // given
@@ -557,8 +579,7 @@ class TenantConverterTest {
                 .secure(false)
                 .username("smtp-user")
                 .password("smtp-pass")
-                .from("notifications@example.org")
-                .emailThemeColor("#123456"));
+                .from("notifications@example.org"));
 
     // when
     TenantDTO converted = tenantConverter.toDTO(tenantConverter.toEntity(tenantDTO), "de");
@@ -791,8 +812,6 @@ class TenantConverterTest {
     assertThat(actual.getSmtp().getPort()).isEqualTo(expected.getSmtp().getPort());
     assertThat(actual.getSmtp().getSecure()).isEqualTo(expected.getSmtp().getSecure());
     assertThat(actual.getSmtp().getFrom()).isEqualTo(expected.getSmtp().getFrom());
-    assertThat(actual.getSmtp().getEmailThemeColor())
-        .isEqualTo(expected.getSmtp().getEmailThemeColor());
     assertThat(actual.getSmtp().getUsername()).isNull();
     assertThat(actual.getSmtp().getPassword()).isNull();
   }
