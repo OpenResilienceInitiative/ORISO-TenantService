@@ -2,9 +2,13 @@ package com.vi.tenantservice.api.controller;
 
 import static com.vi.tenantservice.api.authorisation.UserRole.SINGLE_TENANT_ADMIN;
 import static com.vi.tenantservice.api.authorisation.UserRole.TENANT_ADMIN;
+import static com.vi.tenantservice.api.util.LogAssertions.assertPrivateLogs;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -12,6 +16,7 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -220,6 +225,48 @@ class TenantIdAllocationControllerIT {
   }
 
   @Test
+  void administratorNamesStayInTheReservationRecordAndOutOfApplicationLogs() {
+    var actor = "private-operator@example.invalid";
+    when(authorisationService.getUsername()).thenReturn(actor);
+
+    assertPrivateLogs(
+        TenantController.class,
+        () ->
+            assertThatCode(
+                    () -> {
+                      reserveViaApi(21L);
+                      assertThat(reservationRepository.findById(21L).orElseThrow().getReservedBy())
+                          .isEqualTo(actor);
+                      mockMvc
+                          .perform(delete(RESERVATIONS + "/21").with(platformAdmin()))
+                          .andExpect(status().isNoContent());
+                      var request =
+                          new MultilingualTenantTestDataBuilder()
+                              .withId(40L)
+                              .withName("Example")
+                              .withSubdomain("example")
+                              .withLicensing()
+                              .jsonify();
+                      mockMvc
+                          .perform(
+                              post(TENANTADMIN_RESOURCE)
+                                  .with(platformAdmin())
+                                  .contentType(APPLICATION_JSON)
+                                  .content(request))
+                          .andExpect(status().isOk());
+                      mockMvc
+                          .perform(
+                              put(TENANTADMIN_RESOURCE + "/40")
+                                  .with(platformAdmin())
+                                  .contentType(APPLICATION_JSON)
+                                  .content(request))
+                          .andExpect(status().isOk());
+                    })
+                .doesNotThrowAnyException(),
+        actor);
+  }
+
+  @Test
   void releaseTenantIdReservation_Should_makeIdAssignableAgain() throws Exception {
     reserveViaApi(21L);
 
@@ -319,6 +366,30 @@ class TenantIdAllocationControllerIT {
     mockMvc
         .perform(delete(RESERVATIONS + "/21").with(nonPlatformAdminUser()))
         .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void aReservationWithoutItsIdIsAConflictAndLeavesTheOriginalReservationOpen() throws Exception {
+    String proof = reserveViaApi(21L);
+    mockMvc
+        .perform(
+            post(TENANTADMIN_RESOURCE)
+                .with(platformAdmin())
+                .contentType(APPLICATION_JSON)
+                .content(
+                    new MultilingualTenantTestDataBuilder()
+                        .withName("incomplete request")
+                        .withSubdomain("other")
+                        .withTenantIdReservationToken(proof)
+                        .withLicensing()
+                        .jsonify()))
+        .andExpect(status().isConflict());
+
+    mockMvc
+        .perform(
+            get(RESERVATIONS + "/21").with(platformAdmin()).header("X-Reservation-Token", proof))
+        .andExpect(status().isNoContent());
+    verifyNoInteractions(consultingTypeService);
   }
 
   @Test

@@ -10,10 +10,13 @@ RUN rm -f /usr/bin/pebble
 # and libbrotli1 fixes. apt/libapt-pkg7.0 still need the fix for CVE-2026-109518,
 # and the glibc packages the fix for CVE-2026-136270 (2.43-2ubuntu2.8, same gate
 # failure as ORISO-UserService#1894).
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade apt libapt-pkg7.0 \
-       libc6 libc-bin libc-gconv-modules-extra locales \
+# On Ubuntu 26.04, shadow ships login.defs and passwd (CVE-2026-150246).
+RUN apt-get -o Acquire::Retries=0 update \
+    && apt-get -o Acquire::Retries=0 install -y --no-install-recommends --only-upgrade apt libapt-pkg7.0 \
+       libc6 libc-bin libc-gconv-modules-extra locales login.defs passwd \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.43-2ubuntu2.8 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.17.4-2ubuntu3.2 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' login.defs)" ge 1:4.17.4-2ubuntu3.2 \
     && rm -rf /var/lib/apt/lists/*
 COPY ./target/TenantService.jar app.jar
 ENTRYPOINT ["java","-Djava.security.egd=file:/dev/./urandom","-XX:MaxRAMPercentage=75","-jar","/app.jar"]

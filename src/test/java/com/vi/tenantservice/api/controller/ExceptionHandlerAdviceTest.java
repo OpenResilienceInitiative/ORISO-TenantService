@@ -1,20 +1,63 @@
 package com.vi.tenantservice.api.controller;
 
+import static com.vi.tenantservice.api.util.LogAssertions.assertPrivateLogs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.vi.tenantservice.api.exception.SettingsUpdateConflictException;
 import com.vi.tenantservice.api.exception.TenantBadRequestException;
+import com.vi.tenantservice.api.exception.TenantIdAllocationConflictException;
 import com.vi.tenantservice.api.exception.TenantNotFoundException;
+import jakarta.validation.ConstraintViolationException;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 class ExceptionHandlerAdviceTest {
 
   private final ExceptionHandlerAdvice advice = new ExceptionHandlerAdvice();
+
+  @Test
+  void upstreamFailureLogsItsTypeAndStatusWithoutTheBodyEvenWhenWrapped() {
+    var upstream = new RestClientException("private-upstream-body");
+    for (var failure :
+        new Exception[] {upstream, new RuntimeException("private-wrapper", upstream)}) {
+      var messages =
+          assertPrivateLogs(
+              ExceptionHandlerAdvice.class,
+              () ->
+                  assertThatCode(() -> advice.handleException(failure)).doesNotThrowAnyException(),
+              "private-upstream-body",
+              "private-wrapper");
+      assertThat(messages)
+          .anySatisfy(line -> assertThat(line).contains("500", "RestClientException"));
+    }
+  }
+
+  @Test
+  void rejectedRequestsLogTheirStatusWithoutSubmittedValues() {
+    var privateValue = "private-submitted-value";
+    var messages =
+        assertPrivateLogs(
+            ExceptionHandlerAdvice.class,
+            () -> {
+              advice.handle(new TenantBadRequestException(privateValue));
+              advice.handleIllegalStateException(new IllegalStateException(privateValue));
+              advice.handle(new ConstraintViolationException(privateValue, Set.of()));
+              advice.handleSettingsUpdateConflict(
+                  new SettingsUpdateConflictException("1", privateValue));
+              advice.handleTenantIdAllocationConflict(
+                  new TenantIdAllocationConflictException(privateValue));
+            },
+            privateValue);
+    assertThat(messages).filteredOn(line -> line.contains("400")).hasSize(3);
+    assertThat(messages).filteredOn(line -> line.contains("409")).hasSize(2);
+  }
 
   @Test
   void handleException_Should_notPropagate_When_genericExceptionWithoutResponseStatusThrown() {

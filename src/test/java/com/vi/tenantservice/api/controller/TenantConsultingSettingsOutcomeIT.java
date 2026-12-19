@@ -8,7 +8,10 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.vi.tenantservice.TenantServiceApplication;
@@ -34,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -49,6 +53,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -72,6 +77,7 @@ class TenantConsultingSettingsOutcomeIT {
   private static final String OUTCOME_UNKNOWN = "CONSULTING_SETTINGS_OUTCOME_UNKNOWN";
 
   private static final String SAVES = "oriso.tenant.settings.save";
+  private static final String WRITE_LOCK = "oriso.tenant.settings.write.lock";
   private static final String PATCH = "oriso.tenant.consulting.settings.patch";
   private static final String REQUEST_ID = "X-Consulting-Settings-Request-ID";
   private static final String MEASUREMENT_LOG = "Consulting settings PATCH requestId=";
@@ -93,7 +99,7 @@ class TenantConsultingSettingsOutcomeIT {
     PATCH_FORBIDDEN(403, false, null, "refused"),
     PATCH_REDIRECTED(500, false, null, "other"),
     READ_UNAVAILABLE(503, false, null, null),
-    READ_WITHOUT_PATCH_ID(500, false, null, null),
+    READ_WITHOUT_PATCH_ID(502, false, null, null),
     PATCH_ACKNOWLEDGED(200, true, null, "confirmed");
 
     final int httpStatus;
@@ -115,6 +121,8 @@ class TenantConsultingSettingsOutcomeIT {
       Outcome outcome, CapturedOutput output) throws Exception {
     var savesBefore = saveCount();
     var patchesBefore = patchCount();
+    var locksBefore = lockCount();
+    var durationHeldBefore = lockDuration();
     var outcomeBefore = patchCount(outcome.metricOutcome);
     var durationBefore = patchDuration(outcome.metricOutcome);
     var requestId = new AtomicReference<String>();
@@ -154,6 +162,7 @@ class TenantConsultingSettingsOutcomeIT {
                   assertThat(TransactionSynchronizationManager.isActualTransactionActive())
                       .isTrue();
                   assertThat(persistedTenantName()).isEqualTo(REQUESTED_NAME);
+                  assertThat(lockCount()).isEqualTo(locksBefore);
                   if (outcome.ctsChanged) {
                     persistRemoteChange(ctsDatabase);
                   }
@@ -198,6 +207,9 @@ class TenantConsultingSettingsOutcomeIT {
       assertThat(response.getStatus()).isEqualTo(outcome.httpStatus);
       assertThat(response.getHeader("X-Reason")).isEqualTo(outcome.reason);
       assertThat(saveCount()).isEqualTo(savesBefore + 1);
+      assertThat(lockCount()).isEqualTo(locksBefore + 1);
+      assertThat(lockDuration()).isGreaterThan(durationHeldBefore);
+      assertThat(registry.get(WRITE_LOCK).timer().getId().getTags()).isEmpty();
       assertThat(registry.get(SAVES).counter().getId().getTags()).isEmpty();
 
       var measurements =
@@ -229,10 +241,235 @@ class TenantConsultingSettingsOutcomeIT {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void retryAfterALostPatchChecksCurrentStateBeforeWritingAgain(boolean applied) throws Exception {
+    var originalName = persistedTenantName();
+    var server = MockRestServiceServer.bindTo(restTemplate).build();
+    expectRead(server, false);
+    server
+        .expect(requestTo(WRITE_PATH))
+        .andExpect(method(HttpMethod.PATCH))
+        .andRespond(
+            request -> {
+              throw new SocketTimeoutException("Lost response");
+            });
+    // The operator reads the current state, then retries the same PUT. Each request must read
+    // independently and a patch that already landed must not be replayed.
+    expectRead(server, applied);
+    expectRead(server, applied);
+    if (!applied) {
+      server
+          .expect(requestTo(WRITE_PATH))
+          .andExpect(method(HttpMethod.PATCH))
+          .andRespond(withSuccess(consultingTypeResponse(true), APPLICATION_JSON));
+    }
+
+    var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+    mvc.perform(saveSettings())
+        .andExpect(status().isBadGateway())
+        .andExpect(header().string("X-Reason", OUTCOME_UNKNOWN));
+    assertThat(persistedTenantName()).isEqualTo(originalName);
+    mvc.perform(get("/tenantadmin/1").with(adminForTenant("0")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.extendedSettings.languageFormal").value(applied));
+    mvc.perform(saveSettings())
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.extendedSettings.languageFormal").value(true));
+
+    server.verify();
+    assertThat(persistedTenantName()).isEqualTo(REQUESTED_NAME);
+  }
+
+  @Test
+  void aReadForAnotherTenantCannotAuthorizeOrSupplyAWrite() throws Exception {
+    var originalName = persistedTenantName();
+    var server = MockRestServiceServer.bindTo(restTemplate).build();
+    server
+        .expect(requestTo(READ_PATH))
+        .andExpect(method(HttpMethod.GET))
+        .andRespond(
+            withSuccess("{\"id\":2,\"tenantId\":8,\"languageFormal\":false}", APPLICATION_JSON));
+
+    var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+    mvc.perform(saveSettings())
+        .andExpect(status().isBadGateway())
+        .andExpect(header().doesNotExist("X-Reason"));
+
+    server.verify();
+    assertThat(persistedTenantName()).isEqualTo(originalName);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "null", "{", "{}", "{\"id\":null,\"languageFormal\":true}"})
+  void invalidSuccessfulReadCannotTriggerCreationOrUpdate(String body) throws Exception {
+    var before = persistedTenantName();
+    var patches = patchCount();
+    var server = MockRestServiceServer.bindTo(restTemplate).build();
+    server
+        .expect(requestTo(READ_PATH))
+        .andExpect(method(HttpMethod.GET))
+        .andRespond(withSuccess(body, APPLICATION_JSON));
+
+    var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+    mvc.perform(saveSettings())
+        .andExpect(status().isBadGateway())
+        .andExpect(header().doesNotExist("X-Reason"));
+
+    server.verify();
+    assertThat(persistedTenantName()).isEqualTo(before);
+    assertThat(patchCount()).isEqualTo(patches);
+  }
+
+  @Test
+  void explicitNoContentAllowsOneCreateAndReusesTheCreatedSettings() throws Exception {
+    var server = MockRestServiceServer.bindTo(restTemplate).build();
+    server
+        .expect(requestTo(READ_PATH))
+        .andExpect(method(HttpMethod.GET))
+        .andRespond(withStatus(HttpStatus.NO_CONTENT));
+    server
+        .expect(requestTo(CTS + "/consultingtypes"))
+        .andExpect(method(HttpMethod.POST))
+        .andRespond(withSuccess(consultingTypeResponse(true), APPLICATION_JSON));
+
+    var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+    mvc.perform(saveSettings())
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.extendedSettings.languageFormal").value(true));
+
+    server.verify();
+    assertThat(persistedTenantName()).isEqualTo(REQUESTED_NAME);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"id\":9,\"languageFormal\":true}",
+        "{\"id\":2,\"tenantId\":8,\"languageFormal\":true}",
+        "{\"languageFormal\":true}",
+        "{\"id\":2,\"tenantId\":1,\"languageFormal\":false}",
+        "{\"id\":2,\"tenantId\":1}"
+      })
+  void aPatchMustConfirmTheTypeAndSuppliedSettings(String body) throws Exception {
+    var invalid = patchCount("invalid_response");
+    var originalName = persistedTenantName();
+    var server = MockRestServiceServer.bindTo(restTemplate).build();
+    expectRead(server, false);
+    server
+        .expect(requestTo(WRITE_PATH))
+        .andExpect(method(HttpMethod.PATCH))
+        .andRespond(withSuccess(body, APPLICATION_JSON));
+
+    var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+    mvc.perform(saveSettings())
+        .andExpect(status().isBadGateway())
+        .andExpect(header().string("X-Reason", OUTCOME_UNKNOWN));
+
+    server.verify();
+    assertThat(patchCount("invalid_response")).isEqualTo(invalid + 1);
+    assertThat(persistedTenantName()).isEqualTo(originalName);
+  }
+
+  @Test
+  void patchMayIncludeProviderDefaultsForOmittedSettings() throws Exception {
+    var server = MockRestServiceServer.bindTo(restTemplate).build();
+    expectRead(server, false);
+    server
+        .expect(requestTo(WRITE_PATH))
+        .andExpect(method(HttpMethod.PATCH))
+        .andRespond(
+            withSuccess(
+                """
+                {"id":2,"tenantId":1,"languageFormal":true,
+                 "welcomeMessage":{"sendWelcomeMessage":false},
+                 "notifications":{"teamSessions":{"newMessage":{"allTeamConsultants":true}}}}
+                """,
+                APPLICATION_JSON));
+
+    var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+    mvc.perform(saveSettings())
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.extendedSettings.languageFormal").value(true))
+        .andExpect(
+            jsonPath("$.settings.extendedSettings.welcomeMessage.sendWelcomeMessage").value(false));
+
+    server.verify();
+    assertThat(persistedTenantName()).isEqualTo(REQUESTED_NAME);
+  }
+
+  private enum ReadBack {
+    MATCHING,
+    MISSING,
+    UNCHANGED,
+    WRONG_TYPE,
+    WRONG_TENANT,
+    UNAVAILABLE
+  }
+
+  @ParameterizedTest
+  @EnumSource(ReadBack.class)
+  void aBodylessPatchRequiresOneMatchingReadBack(ReadBack result) throws Exception {
+    var empty = patchCount("empty_response");
+    var originalName = persistedTenantName();
+    var server = MockRestServiceServer.bindTo(restTemplate).build();
+    expectRead(server, false);
+    server
+        .expect(requestTo(WRITE_PATH))
+        .andExpect(method(HttpMethod.PATCH))
+        .andRespond(withStatus(HttpStatus.NO_CONTENT));
+    server
+        .expect(requestTo(READ_PATH))
+        .andExpect(method(HttpMethod.GET))
+        .andRespond(
+            switch (result) {
+              case MISSING -> withStatus(HttpStatus.NO_CONTENT);
+              case UNAVAILABLE -> withStatus(HttpStatus.SERVICE_UNAVAILABLE);
+              case UNCHANGED -> withSuccess(consultingTypeResponse(false), APPLICATION_JSON);
+              case WRONG_TYPE ->
+                  withSuccess("{\"id\":9,\"languageFormal\":true}", APPLICATION_JSON);
+              case WRONG_TENANT ->
+                  withSuccess(
+                      "{\"id\":2,\"tenantId\":8,\"languageFormal\":true}", APPLICATION_JSON);
+              case MATCHING -> withSuccess(consultingTypeResponse(true), APPLICATION_JSON);
+            });
+
+    var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+    var response = mvc.perform(saveSettings());
+    if (result == ReadBack.MATCHING) {
+      response
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.settings.extendedSettings.languageFormal").value(true));
+      assertThat(persistedTenantName()).isEqualTo(REQUESTED_NAME);
+    } else {
+      response
+          .andExpect(status().isBadGateway())
+          .andExpect(header().string("X-Reason", OUTCOME_UNKNOWN));
+      assertThat(persistedTenantName()).isEqualTo(originalName);
+    }
+    server.verify();
+    assertThat(patchCount("empty_response")).isEqualTo(empty + 1);
+  }
+
+  private static void expectRead(MockRestServiceServer server, boolean formal) {
+    server
+        .expect(requestTo(READ_PATH))
+        .andExpect(method(HttpMethod.GET))
+        .andRespond(withSuccess(consultingTypeResponse(formal), APPLICATION_JSON));
+  }
+
+  private static MockHttpServletRequestBuilder saveSettings() {
+    return put("/tenantadmin/1")
+        .with(adminForTenant("0"))
+        .contentType(APPLICATION_JSON)
+        .content(tenantUpdate());
+  }
+
   @Test
   void rejectsAnOutOfScopeTenantSaveBeforeCountingIt() throws Exception {
     var savesBefore = saveCount();
     var attemptsBefore = patchCount();
+    var locksBefore = lockCount();
     var server = MockRestServiceServer.bindTo(restTemplate).build();
     var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
 
@@ -246,6 +483,7 @@ class TenantConsultingSettingsOutcomeIT {
     server.verify();
     assertThat(saveCount()).isEqualTo(savesBefore);
     assertThat(patchCount()).isEqualTo(attemptsBefore);
+    assertThat(lockCount()).isEqualTo(locksBefore);
   }
 
   @Test
@@ -278,6 +516,16 @@ class TenantConsultingSettingsOutcomeIT {
 
     server.verify();
     assertThat(requestIds).hasSize(2).doesNotHaveDuplicates().doesNotContain(browserId);
+  }
+
+  private long lockCount() {
+    return registry.find(WRITE_LOCK).timers().stream().mapToLong(Timer::count).sum();
+  }
+
+  private double lockDuration() {
+    return registry.find(WRITE_LOCK).timers().stream()
+        .mapToDouble(timer -> timer.totalTime(TimeUnit.NANOSECONDS))
+        .sum();
   }
 
   private double saveCount() {

@@ -31,6 +31,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.jdbc.Sql;
@@ -51,6 +52,7 @@ class TenantSearchVisibilityIT {
   private static final String SEARCH = "/tenantadmin/search";
 
   @Autowired private WebApplicationContext context;
+  @Autowired private JdbcTemplate jdbc;
   @Autowired private JwtAuthConverter jwtAuthConverter;
 
   @MockitoBean private ApplicationSettingsService applicationSettingsService;
@@ -115,6 +117,64 @@ class TenantSearchVisibilityIT {
 
     verify(userAdminService).getTenantAdmins(1);
     verifyNoMoreInteractions(userAdminService);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, 10001, Integer.MAX_VALUE})
+  void invalidPageSizeIsRejectedBeforeLookingUpOwners(int perPage) throws Exception {
+    mvc.perform(
+            get(SEARCH)
+                .param("query", "owner")
+                .param("perPage", Integer.toString(perPage))
+                .with(caller("platform", "0", "tenant-admin", "agency-admin", "user-admin")))
+        .andExpect(status().isBadRequest());
+
+    verifyNoInteractions(userAdminService);
+  }
+
+  @Test
+  void adminSelectorsCanStillRequestTenThousandRows() throws Exception {
+    mvc.perform(
+            get(SEARCH)
+                .param("query", "*")
+                .param("perPage", "10000")
+                .with(caller("platform", "0", "tenant-admin", "agency-admin", "user-admin")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(3));
+  }
+
+  @Test
+  void offsetBeyondIntegerRangeCannotWrapBackToFirstPage() throws Exception {
+    // (page - 1) * perPage is exactly 2^32.
+    mvc.perform(
+            get(SEARCH)
+                .param("query", "*")
+                .param("page", "1073741825")
+                .param("perPage", "4")
+                .with(caller("platform", "0", "tenant-admin", "agency-admin", "user-admin")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(3))
+        .andExpect(jsonPath("$._embedded").isEmpty());
+
+    verifyNoInteractions(userAdminService);
+  }
+
+  @Test
+  void equalSortValuesUseTenantIdInTheSameDirectionAcrossPages() throws Exception {
+    jdbc.update("UPDATE tenant SET name='Same name' WHERE id <> 0");
+    for (int page = 1; page <= 3; page++) {
+      mvc.perform(
+              get(SEARCH)
+                  .param("query", "*")
+                  .param("field", "NAME")
+                  .param("order", "DESC")
+                  .param("page", Integer.toString(page))
+                  .param("perPage", "1")
+                  .with(caller("platform", "0", "tenant-admin", "agency-admin", "user-admin")))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.total").value(3))
+          .andExpect(jsonPath("$._embedded[0].id").value(4 - page));
+    }
   }
 
   @Test

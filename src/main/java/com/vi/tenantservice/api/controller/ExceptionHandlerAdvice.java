@@ -11,6 +11,7 @@ import com.vi.tenantservice.api.exception.httpresponse.HttpStatusExceptionReason
 import jakarta.validation.ConstraintViolationException;
 import java.util.EnumSet;
 import java.util.Set;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,6 +19,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
@@ -51,13 +53,13 @@ public class ExceptionHandlerAdvice extends ResponseEntityExceptionHandler {
   @ExceptionHandler(value = {TenantIdAllocationConflictException.class})
   @ResponseStatus(HttpStatus.CONFLICT)
   protected void handleTenantIdAllocationConflict(TenantIdAllocationConflictException e) {
-    logger.info("Returning HTTP 409 Conflict for tenant ID allocation: " + e.getMessage());
+    logger.info("Returning HTTP 409 Conflict for tenant ID allocation");
   }
 
   @ExceptionHandler(value = {SettingsUpdateConflictException.class})
   @ResponseStatus(HttpStatus.CONFLICT)
   protected void handleSettingsUpdateConflict(SettingsUpdateConflictException e) {
-    logger.info("Returning HTTP 409 Conflict for concurrent settings update: " + e.getMessage());
+    logger.info("Returning HTTP 409 Conflict for concurrent settings update");
   }
 
   @ExceptionHandler(ConsultingSettingsOutcomeUnknownException.class)
@@ -79,26 +81,24 @@ public class ExceptionHandlerAdvice extends ResponseEntityExceptionHandler {
   @ExceptionHandler(value = {IllegalStateException.class})
   @ResponseStatus(value = HttpStatus.BAD_REQUEST)
   protected void handleIllegalStateException(IllegalStateException e) {
-    logger.warn("Returning HTTP 400 Bad Request for IllegalStateException", e);
+    logger.warn("Returning HTTP 400 Bad Request for IllegalStateException");
   }
 
   @ExceptionHandler(value = {TenantBadRequestException.class})
   @ResponseStatus(HttpStatus.BAD_REQUEST)
   public void handle(TenantBadRequestException e) {
-    logger.warn("Returning HTTP 400 Bad Request", e);
+    logger.warn("Returning HTTP 400 Bad Request for TenantBadRequestException");
   }
 
   @ExceptionHandler(value = {ConstraintViolationException.class})
   @ResponseStatus(HttpStatus.BAD_REQUEST)
   public void handle(ConstraintViolationException e) {
-    logger.warn(
-        "Returning HTTP 400 Bad Request for invalid request constraints: " + e.getMessage());
+    logger.warn("Returning HTTP 400 Bad Request for invalid request constraints");
   }
 
   /**
-   * Catch-all for any exception that isn't handled above. Logs the full stack trace before
-   * returning a generic 500 - previously such exceptions fell through to Spring's default handling
-   * with no application-level logging at all (a silent 500).
+   * Report unexpected failures here. HTTP client exceptions can include response bodies even when
+   * nested inside a different exception. Keep only the client exception type in that case.
    *
    * <p>Exceptions that already have a correct, framework-driven status translation are deliberately
    * rethrown instead of being logged-and-500'd here: {@link AccessDeniedException} needs to keep
@@ -115,7 +115,15 @@ public class ExceptionHandlerAdvice extends ResponseEntityExceptionHandler {
     if (isFrameworkHandledElsewhere(e)) {
       throw e;
     }
-    logger.error("Returning HTTP 500 Internal Server Error", e);
+    var upstream = ExceptionUtils.throwableOfType(e, RestClientException.class);
+    if (upstream != null) {
+      logger.error(
+          "Returning HTTP 500 after an upstream failure ("
+              + upstream.getClass().getSimpleName()
+              + ")");
+    } else {
+      logger.error("Returning HTTP 500 Internal Server Error", e);
+    }
   }
 
   private boolean isFrameworkHandledElsewhere(Exception e) {

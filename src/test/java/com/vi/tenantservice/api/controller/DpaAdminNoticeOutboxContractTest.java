@@ -260,7 +260,7 @@ class DpaAdminNoticeOutboxContractTest {
                 .header(HttpHeaders.AUTHORIZATION, mailAuthorization())
                 .contentType("application/json")
                 .content("{\"ids\":[" + event.getId() + "]}"))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isForbidden());
     assertThat(
             signatures
                 .findById(event.getId())

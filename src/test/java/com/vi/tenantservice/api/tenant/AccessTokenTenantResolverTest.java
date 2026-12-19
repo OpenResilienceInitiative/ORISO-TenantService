@@ -1,61 +1,76 @@
 package com.vi.tenantservice.api.tenant;
 
+import static com.vi.tenantservice.api.util.LogAssertions.assertPrivateLogs;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
-import com.google.common.collect.Lists;
-import com.google.common.collect.Maps;
 import jakarta.servlet.http.HttpServletRequest;
-import java.time.Instant;
-import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 @ExtendWith(MockitoExtension.class)
 class AccessTokenTenantResolverTest {
-  @Mock HttpServletRequest authenticatedRequest;
+  private static final String EMAIL = "private@example.invalid";
+  private final AccessTokenTenantResolver resolver = new AccessTokenTenantResolver();
+  @Mock HttpServletRequest request;
 
-  Jwt jwt = buildJwt();
-
-  private Jwt buildJwt() {
-    Map<String, Object> headers = new HashMap<>();
-    headers.put("alg", "HS256"); // Signature algorithm
-    headers.put("typ", "JWT"); // Token type
-
-    return new Jwt(
-        "token",
-        Instant.now(),
-        Instant.now().plusSeconds(1),
-        headers,
-        givenClaimMapContainingTenantId(1));
+  static Stream<Object> validIds() {
+    return Stream.of(7, 7L, "7");
   }
 
-  JwtAuthenticationToken token = new JwtAuthenticationToken(jwt, Lists.newArrayList(), "name");
+  @ParameterizedTest
+  @MethodSource("validIds")
+  void resolvesSupportedIdsWithoutLoggingIdentityClaims(Object value) {
+    authenticate(Map.of("tenantId", value));
 
-  @InjectMocks AccessTokenTenantResolver accessTokenTenantResolver;
+    assertPrivateLogs(
+        AccessTokenTenantResolver.class,
+        () -> assertThat(resolver.resolve(request)).contains(7L),
+        EMAIL,
+        "fixture-token");
+  }
 
   @Test
-  void resolve_Should_ResolveTenantId_When_TenantIdInAccessTokenClaim() {
-    // given
-    when(authenticatedRequest.getUserPrincipal()).thenReturn(token);
-
-    // when
-    Optional<Long> resolvedTenantId = accessTokenTenantResolver.resolve(authenticatedRequest);
-
-    // then
-    assertThat(resolvedTenantId).isEqualTo(Optional.of(1L));
+  void missingIdentifierStillResolvesToEmpty() {
+    authenticate(Map.of());
+    assertThat(resolver.resolve(request)).isEmpty();
   }
 
-  private HashMap<String, Object> givenClaimMapContainingTenantId(Integer tenantId) {
-    HashMap<String, Object> claimMap = Maps.newHashMap();
-    claimMap.put("tenantId", tenantId);
-    return claimMap;
+  @Test
+  void invalidNumericTenantIdsDoNotBecomeExceptionText() {
+    assertRejectedWithoutValue(EMAIL);
+  }
+
+  @Test
+  void unsupportedTenantClaimsDoNotBecomeExceptionText() {
+    assertRejectedWithoutValue(Map.of("email", EMAIL));
+  }
+
+  private void assertRejectedWithoutValue(Object claim) {
+    authenticate(Map.of("tenantId", claim));
+    assertThatThrownBy(() -> resolver.resolve(request))
+        .isInstanceOf(AccessDeniedException.class)
+        .hasMessageNotContaining(EMAIL)
+        .hasNoCause();
+  }
+
+  private void authenticate(Map<String, Object> claims) {
+    var identity =
+        Jwt.withTokenValue("fixture-token")
+            .header("alg", "RS256")
+            .claim("email", EMAIL)
+            .claims(map -> map.putAll(claims))
+            .build();
+    when(request.getUserPrincipal()).thenReturn(new JwtAuthenticationToken(identity));
   }
 }
