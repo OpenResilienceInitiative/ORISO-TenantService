@@ -501,6 +501,37 @@ class TenantPermissionPolicyServiceTest {
   }
 
   @Test
+  void saveCaseHandover_shouldAcceptANullTakeoverDuration_whenThePlatformSetsNone() {
+    when(platformControls.getControls())
+        .thenReturn(
+            new TenantAdminControls().caseHandoverPolicies(CaseHandoverPolicyDefaults.create()));
+    var local = CaseHandoverPolicyDefaults.create();
+    // takeover reasons carry no platform duration; a client may still send an explicit null
+    assertThat(local.getReasons().get("COUNSELLOR_ON_HOLIDAY").getMaxAccessDurationMinutes())
+        .isNull();
+    local
+        .getReasons()
+        .get("COUNSELLOR_ON_HOLIDAY")
+        .setMaxAccessDurationMinutes(
+            new IntegerPermissionPolicy(null, PermissionPolicyMode.SUGGESTED));
+
+    when(repository.findByTenantId(42L)).thenReturn(Optional.empty());
+
+    service.saveOverrides(42L, Map.of(), local);
+
+    org.mockito.ArgumentCaptor<TenantPermissionPolicyEntity> saved =
+        org.mockito.ArgumentCaptor.forClass(TenantPermissionPolicyEntity.class);
+    verify(repository).saveAndFlush(saved.capture());
+    // the ineffective duration is dropped, so the unchanged reason keeps no local row
+    assertThat(saved.getValue().getCaseHandoverPolicies()).isNull();
+    when(repository.findByTenantId(42L)).thenReturn(Optional.of(saved.getValue()));
+    var holiday =
+        service.getResolvedCaseHandoverPolicies(42L).getReasons().get("COUNSELLOR_ON_HOLIDAY");
+    assertThat(holiday.getMaxAccessDurationMinutes()).isNull();
+    assertThat(holiday.getLabels().getInherited()).isTrue();
+  }
+
+  @Test
   void saveCaseHandover_shouldPersistTheExplanationLevelAndReadItBack() {
     when(platformControls.getControls())
         .thenReturn(

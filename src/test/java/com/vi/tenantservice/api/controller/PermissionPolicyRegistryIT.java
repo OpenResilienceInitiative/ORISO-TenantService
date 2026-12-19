@@ -213,6 +213,26 @@ class PermissionPolicyRegistryIT {
   }
 
   @Test
+  void tenantWriteWithAnExplicitNullTakeoverDurationIsABadRequestNotAServerError()
+      throws Exception {
+    // takeover reasons have no platform duration; the request contract rejects a null value
+    ObjectNode rules = new ObjectMapper().valueToTree(CaseHandoverPolicyDefaults.create());
+    ((ObjectNode) rules.path("reasons").path("COUNSELLOR_ON_HOLIDAY"))
+        .putObject("maxAccessDurationMinutes")
+        .putNull("value")
+        .put("mode", "SUGGESTED");
+
+    tenantWrites(rules).andExpect(status().isBadRequest());
+
+    mvc.perform(get(TENANT_1_POLICIES).with(admin(1L)))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath(
+                    "$.caseHandoverPolicies.reasons.COUNSELLOR_ON_HOLIDAY.maxAccessDurationMinutes")
+                .doesNotExist());
+  }
+
+  @Test
   void resetRemovesOnlyTheSelectedOverrideAndKeepsOtherReasonsAndFeatures() throws Exception {
     var rules = CaseHandoverPolicyDefaults.create();
     var advice = rules.getReasons().get(CaseHandoverPolicyDefaults.ADVICE_NEEDED);

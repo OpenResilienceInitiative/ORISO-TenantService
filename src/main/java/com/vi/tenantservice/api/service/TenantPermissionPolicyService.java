@@ -991,6 +991,10 @@ public class TenantPermissionPolicyService {
       return null;
     }
     PolicyValue<T> parentPolicy = converter.apply(parent);
+    if (parentPolicy == null) {
+      // No platform value, e.g. a takeover reason without a duration: a local one never applies.
+      return null;
+    }
     PolicyValue<T> written = converter.apply(local);
     if (parentPolicy.mode() == com.vi.tenantservice.api.policy.PermissionPolicyMode.ENFORCED) {
       if (!parentPolicy.equals(written)) {
