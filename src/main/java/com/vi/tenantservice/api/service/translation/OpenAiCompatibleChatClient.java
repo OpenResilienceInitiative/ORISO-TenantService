@@ -123,6 +123,15 @@ public abstract class OpenAiCompatibleChatClient implements TranslationProviderC
     var headers = new HttpHeaders();
     headers.setContentType(MediaType.APPLICATION_JSON);
     headers.setBearerAuth(apiKey);
+    var instruction =
+        SYSTEM_PROMPT.formatted(
+            TranslationLanguage.describe(sourceLang), TranslationLanguage.describe(targetLang));
+    if (html.contains("{{")) {
+      instruction +=
+          " Copy every double-brace placeholder exactly, including its spelling and braces."
+              + " Keep its number of occurrences and enclosing code tags. Never add, remove or translate"
+              + " placeholders such as {{newAdvisor}} or {{duration}}.";
+    }
     var body =
         Map.of(
             "model",
@@ -131,13 +140,7 @@ public abstract class OpenAiCompatibleChatClient implements TranslationProviderC
             0,
             "messages",
             List.of(
-                Map.of(
-                    "role",
-                    "system",
-                    "content",
-                    SYSTEM_PROMPT.formatted(
-                        TranslationLanguage.describe(sourceLang),
-                        TranslationLanguage.describe(targetLang))),
+                Map.of("role", "system", "content", instruction),
                 Map.of("role", "user", "content", html)));
     var request = new HttpEntity<>(body, headers);
     for (int attempt = 0; ; attempt++) {

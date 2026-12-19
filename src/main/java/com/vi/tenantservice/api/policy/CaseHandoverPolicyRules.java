@@ -1,5 +1,6 @@
 package com.vi.tenantservice.api.policy;
 
+import com.vi.tenantservice.api.exception.TenantBadRequestException;
 import com.vi.tenantservice.api.model.BooleanPermissionPolicy;
 import com.vi.tenantservice.api.model.CaseHandoverConsentValue;
 import com.vi.tenantservice.api.model.CaseHandoverExplanationLevel;
@@ -11,6 +12,7 @@ import com.vi.tenantservice.api.model.IntegerPermissionPolicy;
 import com.vi.tenantservice.api.model.PermissionPolicyMode;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /** Shared compatibility and validation rules for platform and tenant Case Handover policies. */
@@ -27,25 +29,91 @@ public final class CaseHandoverPolicyRules {
     if (policies == null || policies.getReasons() == null) {
       return CaseHandoverPolicyDefaults.create();
     }
-    Set<String> supported = CaseHandoverPolicyDefaults.create().getReasons().keySet();
+    var defaults = CaseHandoverPolicyDefaults.create().getReasons();
     Map<String, CaseHandoverReasonPolicy> normalized = new LinkedHashMap<>();
     policies
         .getReasons()
         .forEach(
             (code, reason) -> {
-              if (!supported.contains(code) || reason == null) {
+              var fallback = defaults.get(code);
+              if (fallback == null || reason == null) {
                 return;
               }
-              ConsentPermissionPolicy consent = effectiveConsent(reason);
-              if (consent != null) {
-                validateConsent(consent);
-                reason.setClientConsent(consent);
-                reason.setClientConsentRequired(legacyConsentMirror(consent));
-              }
-              reason.setExplanationLevel(effectiveExplanationLevel(reason));
-              normalized.put(code, reason);
+              ConsentPermissionPolicy consent =
+                  Objects.requireNonNullElse(effectiveConsent(reason), fallback.getClientConsent());
+              validateConsent(consent);
+              consent.setSilent(Boolean.TRUE.equals(consent.getSilent()));
+              normalized.put(
+                  code,
+                  new CaseHandoverReasonPolicy(
+                          Objects.requireNonNullElse(reason.getCode(), fallback.getCode()),
+                          Objects.requireNonNullElse(reason.getLabels(), fallback.getLabels()),
+                          Objects.requireNonNullElse(reason.getEnabled(), fallback.getEnabled()),
+                          Objects.requireNonNullElse(
+                              reason.getAccessAllowed(), fallback.getAccessAllowed()),
+                          legacyConsentMirror(consent),
+                          Objects.requireNonNullElse(
+                              reason.getApprovalRoles(), fallback.getApprovalRoles()),
+                          CaseHandoverPolicyDefaults.currentTemplates(
+                              code,
+                              Objects.requireNonNullElse(
+                                  reason.getClientNotificationTemplates(),
+                                  fallback.getClientNotificationTemplates())))
+                      .clientConsent(consent)
+                      .explanationLevel(effectiveExplanationLevel(reason))
+                      .maxAccessDurationMinutes(
+                          reason.getMaxAccessDurationMinutes() == null
+                              ? fallback.getMaxAccessDurationMinutes()
+                              : reason.getMaxAccessDurationMinutes()));
             });
     return new CaseHandoverPolicies(Map.copyOf(normalized));
+  }
+
+  /** A platform write replaces only supplied reasons. Older clients omit the newer fields. */
+  public static CaseHandoverPolicies mergePlatform(
+      CaseHandoverPolicies existing, CaseHandoverPolicies updates) {
+    if (updates == null) {
+      return existing;
+    }
+    Map<String, CaseHandoverReasonPolicy> merged = new LinkedHashMap<>(existing.getReasons());
+    updates
+        .getReasons()
+        .forEach(
+            (code, written) -> {
+              preserveLegacyFields(merged.get(code), written);
+              validateSilentApproval(written);
+              merged.put(code, written);
+            });
+    return new CaseHandoverPolicies(Map.copyOf(merged));
+  }
+
+  /** An unchanged legacy false cannot express the difference between OPT_OUT, NONE and SILENT. */
+  public static void preserveLegacyFields(
+      CaseHandoverReasonPolicy previous, CaseHandoverReasonPolicy written) {
+    if (previous == null) {
+      return;
+    }
+    if (written.getExplanationLevel() == null) {
+      written.setExplanationLevel(previous.getExplanationLevel());
+    }
+    var typed = written.getClientConsent();
+    if (typed != null
+        && typed.getSilent() == null
+        && typed.getValue() == CaseHandoverConsentValue.NONE
+        && previous.getClientConsent() != null
+        && Boolean.TRUE.equals(previous.getClientConsent().getSilent())) {
+      typed.setSilent(true);
+    }
+    var mirror = written.getClientConsentRequired();
+    var before = previous.getClientConsentRequired();
+    if (written.getClientConsent() == null
+        && mirror != null
+        && before != null
+        && mirror.getMode() == before.getMode()
+        && Objects.equals(mirror.getValue(), before.getValue())
+        && (mirror.getInherited() == null || mirror.getInherited().equals(before.getInherited()))) {
+      written.setClientConsent(previous.getClientConsent());
+    }
   }
 
   /** Platform default for every reason: no explanation field (Frank, 25 Nov 2026, FE#2040). */
@@ -61,6 +129,46 @@ public final class CaseHandoverPolicyRules {
     return level == null || level.getValue() == null || level.getMode() == null
         ? defaultExplanationLevel()
         : level;
+  }
+
+  /** Validate the incoming typed choice before an enforced legacy mirror could hide it. */
+  public static void validateWrite(CaseHandoverPolicies policies) {
+    try {
+      validate(policies);
+      if (policies == null) {
+        return;
+      }
+      for (CaseHandoverReasonPolicy reason : policies.getReasons().values()) {
+        ConsentPermissionPolicy typed = reason.getClientConsent();
+        if (typed == null) {
+          continue;
+        }
+        validateConsent(typed);
+        validateSilentApproval(reason);
+        BooleanPermissionPolicy legacy = reason.getClientConsentRequired();
+        if (legacy != null
+            && (Boolean.TRUE.equals(typed.getSilent())
+                || legacy.getMode() == PermissionPolicyMode.ENFORCED)
+            && (legacy.getMode() != typed.getMode()
+                || !legacyConsentMirror(typed).getValue().equals(legacy.getValue()))) {
+          throw new IllegalArgumentException(
+              "Case Handover client consent conflicts with its mirror");
+        }
+      }
+    } catch (IllegalArgumentException invalid) {
+      throw new TenantBadRequestException(invalid.getMessage(), invalid);
+    }
+  }
+
+  /** Check resolved roles too: an inherited approval cannot be hidden by a local empty list. */
+  public static void validateSilentApproval(CaseHandoverReasonPolicy reason) {
+    if (reason.getClientConsent() != null
+        && Boolean.TRUE.equals(reason.getClientConsent().getSilent())
+        && (reason.getApprovalRoles() == null
+            || reason.getApprovalRoles().getValue() == null
+            || !reason.getApprovalRoles().getValue().isEmpty())) {
+      throw new TenantBadRequestException("Silent Case Handover cannot require approval");
+    }
   }
 
   public static void validate(CaseHandoverPolicies policies) {
@@ -134,10 +242,14 @@ public final class CaseHandoverPolicyRules {
   }
 
   private static void validateConsent(ConsentPermissionPolicy consent) {
+    if (Boolean.TRUE.equals(consent.getSilent())
+        && consent.getValue() != CaseHandoverConsentValue.NONE) {
+      throw new IllegalArgumentException("Only a handover without a consent request can be silent");
+    }
     if (consent.getValue() == CaseHandoverConsentValue.NONE
         && consent.getMode() == PermissionPolicyMode.ENFORCED) {
       throw new IllegalArgumentException(
-          "Case Handover NONE consent is a recommendation, not an enforced state");
+          "Case Handover " + consent.getValue() + " consent requires SUGGESTED mode");
     }
   }
 }

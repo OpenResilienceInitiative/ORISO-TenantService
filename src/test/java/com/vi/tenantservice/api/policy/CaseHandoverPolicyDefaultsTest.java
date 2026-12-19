@@ -61,7 +61,9 @@ class CaseHandoverPolicyDefaultsTest {
             .getClientNotificationTemplates()
             .getValue();
     adviceTemplates.forEach(
-        (language, template) ->
-            assertTrue(template.contains("{{duration}}"), "advice:" + language));
+        (language, template) -> {
+          assertTrue(template.contains("{{duration}}"), "advice:" + language);
+          assertTrue(template.startsWith("{{newAdvisor}}"), "neutral advice:" + language);
+        });
   }
 }

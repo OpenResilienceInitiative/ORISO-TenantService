@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.vi.tenantservice.api.converter.TenantConverter;
 import com.vi.tenantservice.api.exception.SettingsUpdateConflictException;
 import com.vi.tenantservice.api.model.AccountInactivitySettings;
+import com.vi.tenantservice.api.model.CaseHandoverPolicies;
 import com.vi.tenantservice.api.model.CaseSharingPolicies;
 import com.vi.tenantservice.api.model.ChatRecoveryMode;
 import com.vi.tenantservice.api.model.ChatRecoverySettings;
@@ -74,7 +75,17 @@ public class TenantAdminControlsService {
   private final @NonNull TranslationApiKeyEncryptionService translationApiKeyEncryptionService;
 
   public TenantAdminControls getControls() {
-    return tenantConverter.toTenantAdminControls(getControlsSettings());
+    return toControls(getControlsSettings());
+  }
+
+  /** Complete the catalogue for readers without pinning missing defaults on unrelated saves. */
+  private TenantAdminControls toControls(TenantAdminControlsSettings settings) {
+    if (settings != null) {
+      var reasons = new LinkedHashMap<>(CaseHandoverPolicyDefaults.create().getReasons());
+      reasons.putAll(settings.getCaseHandoverPolicies().getReasons());
+      settings.setCaseHandoverPolicies(new CaseHandoverPolicies(Map.copyOf(reasons)));
+    }
+    return tenantConverter.toTenantAdminControls(settings);
   }
 
   @Transactional
@@ -82,6 +93,7 @@ public class TenantAdminControlsService {
     Optional<TenantAdminControlsEntity> existingEntity = findExistingControls();
     TenantAdminControlsSettings controlsSettings =
         tenantConverter.toTenantAdminControlsSettings(tenantAdminControls);
+    CaseHandoverPolicyRules.validateWrite(controlsSettings.getCaseHandoverPolicies());
     TenantAdminControlsSettings existingSettings =
         existingEntity
             .map(entity -> parseControlsSettings(entity.getControls()))
@@ -93,9 +105,10 @@ public class TenantAdminControlsService {
           || controlsSettings.getPermissionPolicies().isEmpty()) {
         controlsSettings.setPermissionPolicies(existingSettings.getPermissionPolicies());
       }
-      if (controlsSettings.getCaseHandoverPolicies() == null) {
-        controlsSettings.setCaseHandoverPolicies(existingSettings.getCaseHandoverPolicies());
-      }
+      controlsSettings.setCaseHandoverPolicies(
+          CaseHandoverPolicyRules.mergePlatform(
+              existingSettings.getCaseHandoverPolicies(),
+              controlsSettings.getCaseHandoverPolicies()));
       if (controlsSettings.getInternalGroupChat() == null) {
         controlsSettings.setInternalGroupChat(existingSettings.getInternalGroupChat());
       }
@@ -120,7 +133,7 @@ public class TenantAdminControlsService {
     hydrateCanonicalPolicies(controlsSettings);
     saveControlsSettings(
         controlsSettings, existingEntity.orElseGet(TenantAdminControlsEntity::new));
-    return tenantConverter.toTenantAdminControls(controlsSettings);
+    return toControls(controlsSettings);
   }
 
   public AccountInactivitySettings getAccountInactivitySettings() {
