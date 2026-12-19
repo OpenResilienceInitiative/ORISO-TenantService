@@ -16,8 +16,22 @@ import lombok.NoArgsConstructor;
 public class TenantSettings {
 
   Boolean featureStatisticsEnabled;
+
+  /**
+   * Topics and the registration topic filter are always on platform-wide (decision:
+   * https://github.com/OpenResilienceInitiative/ORISO-Frontend/issues/2926#issuecomment-7620392238).
+   *
+   * <p>The served value is always {@code true}: {@link #applyDefaults()} overrides whatever is
+   * stored. The stored value is forced to {@code true} when a tenant is created and when an update
+   * carries settings. An update without settings keeps the stored JSON as it is, so an old stored
+   * {@code false} can remain in the database, but it is never served. The keys stay in the API and
+   * in the stored JSON so older clients keep working.
+   */
   Boolean featureTopicsEnabled;
+
+  /** Always {@code true}, see {@link #featureTopicsEnabled}. */
   Boolean topicsInRegistrationEnabled;
+
   Boolean featureDemographicsEnabled;
   Boolean featureAppointmentsEnabled;
   Boolean featureGroupChatV2Enabled;
@@ -184,8 +198,10 @@ public class TenantSettings {
       Collections.unmodifiableMap(
           Map.ofEntries(
               Map.entry("featureStatisticsEnabled", false),
-              Map.entry("featureTopicsEnabled", false),
-              Map.entry("topicsInRegistrationEnabled", false),
+              // Always on; applyDefaults() also overrides a stored false (see
+              // featureTopicsEnabled).
+              Map.entry("featureTopicsEnabled", true),
+              Map.entry("topicsInRegistrationEnabled", true),
               Map.entry("featureDemographicsEnabled", false),
               Map.entry("featureAppointmentsEnabled", false),
               Map.entry("featureGroupChatV2Enabled", false),
@@ -292,12 +308,10 @@ public class TenantSettings {
     if (featureStatisticsEnabled == null) {
       featureStatisticsEnabled = BOOLEAN_FIELD_DEFAULTS.get("featureStatisticsEnabled");
     }
-    if (featureTopicsEnabled == null) {
-      featureTopicsEnabled = BOOLEAN_FIELD_DEFAULTS.get("featureTopicsEnabled");
-    }
-    if (topicsInRegistrationEnabled == null) {
-      topicsInRegistrationEnabled = BOOLEAN_FIELD_DEFAULTS.get("topicsInRegistrationEnabled");
-    }
+    // Not a default but a fixed value: a stored false is read as on, too (see
+    // featureTopicsEnabled).
+    featureTopicsEnabled = Boolean.TRUE;
+    topicsInRegistrationEnabled = Boolean.TRUE;
     if (featureDemographicsEnabled == null) {
       featureDemographicsEnabled = BOOLEAN_FIELD_DEFAULTS.get("featureDemographicsEnabled");
     }

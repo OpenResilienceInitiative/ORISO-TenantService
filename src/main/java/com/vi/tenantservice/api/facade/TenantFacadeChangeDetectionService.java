@@ -78,16 +78,9 @@ public class TenantFacadeChangeDetectionService {
         existingSettingsToCompare.getFeatureDemographicsEnabled())) {
       resultList.add(TenantSetting.FEATURE_DEMOGRAPHICS_ENABLED);
     }
-    if (isChanged(
-        inputSettings.getFeatureTopicsEnabled(),
-        existingSettingsToCompare.getFeatureTopicsEnabled())) {
-      resultList.add(TenantSetting.FEATURE_TOPICS_ENABLED);
-    }
-    if (isChanged(
-        inputSettings.getTopicsInRegistrationEnabled(),
-        existingSettingsToCompare.getTopicsInRegistrationEnabled())) {
-      resultList.add(TenantSetting.ENABLE_TOPICS_IN_REGISTRATION);
-    }
+    // featureTopicsEnabled and topicsInRegistrationEnabled are always on and a write of them is
+    // ignored, so they are never a change and never need a permission. Decision:
+    // https://github.com/OpenResilienceInitiative/ORISO-Frontend/issues/2926#issuecomment-7620392238
     if (isChanged(
         inputSettings.getFeatureStatisticsEnabled(),
         existingSettingsToCompare.getFeatureStatisticsEnabled())) {
