@@ -14,6 +14,10 @@ import com.vi.tenantservice.api.model.CaseSharingPolicies;
 import com.vi.tenantservice.api.model.ChatRecoveryMode;
 import com.vi.tenantservice.api.model.ChatRecoverySettings;
 import com.vi.tenantservice.api.model.MultilingualTenantDTO;
+import com.vi.tenantservice.api.model.SessionPolicy;
+import com.vi.tenantservice.api.model.SessionPolicyChange;
+import com.vi.tenantservice.api.model.SessionPolicyChangeEntity;
+import com.vi.tenantservice.api.model.SessionPolicySettings;
 import com.vi.tenantservice.api.model.Settings;
 import com.vi.tenantservice.api.model.TenantAdminControls;
 import com.vi.tenantservice.api.model.TenantAdminControlsEntity;
@@ -28,15 +32,19 @@ import com.vi.tenantservice.api.policy.LegacyPermissionPolicyMapper;
 import com.vi.tenantservice.api.policy.LenientPolicyValueMapDeserializer;
 import com.vi.tenantservice.api.policy.PermissionFeature;
 import com.vi.tenantservice.api.policy.PolicyValue;
+import com.vi.tenantservice.api.policy.SessionPolicyRules;
+import com.vi.tenantservice.api.repository.SessionPolicyChangeRepository;
 import com.vi.tenantservice.api.repository.TenantAdminControlsRepository;
 import com.vi.tenantservice.api.service.translation.TranslationApiKeyEncryptionService;
 import com.vi.tenantservice.api.service.translation.TranslationErrorCode;
 import com.vi.tenantservice.api.service.translation.TranslationException;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -69,7 +77,11 @@ public class TenantAdminControlsService {
   private static final ObjectReader STORED_TREE_READER =
       new ObjectMapper().reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
 
+  /** The Admin change log shows at most this many lines, newest first. */
+  static final int SESSION_POLICY_HISTORY_LIMIT = 500;
+
   private final @NonNull TenantAdminControlsRepository tenantAdminControlsRepository;
+  private final @NonNull SessionPolicyChangeRepository sessionPolicyChangeRepository;
   private final @NonNull TenantConverter tenantConverter;
   private final @NonNull TranslationApiKeyEncryptionService translationApiKeyEncryptionService;
 
@@ -116,6 +128,8 @@ public class TenantAdminControlsService {
       controlsSettings.setChatRecoverySettings(existingSettings.getChatRecoverySettings());
       controlsSettings.setAccountInactivitySettings(
           existingSettings.getAccountInactivitySettings());
+      // Only the session-policy subresource may change it, so every change reaches the audit log.
+      controlsSettings.setSessionPolicySettings(existingSettings.getSessionPolicySettings());
     }
     hydrateCanonicalPolicies(controlsSettings);
     saveControlsSettings(
@@ -148,6 +162,123 @@ public class TenantAdminControlsService {
     settings.setAccountInactivitySettings(updated);
     saveControlsSettings(settings, existing.orElseGet(TenantAdminControlsEntity::new));
     return updated;
+  }
+
+  public SessionPolicySettings getSessionPolicySettings() {
+    return SessionPolicyRules.withDefaults(getControlsSettings().getSessionPolicySettings());
+  }
+
+  /**
+   * Saves the session policy and writes one audit line per value that changed, in the same
+   * transaction (ORISO-TenantService#400). A save that changes nothing keeps the revision and
+   * writes no line.
+   *
+   * @param changedByName username of the platform admin, shown in the Admin change log
+   * @param changedById stable user id of the platform admin, kept for audits
+   */
+  @Transactional
+  public SessionPolicySettings updateSessionPolicySettings(
+      SessionPolicySettings request, String changedByName, String changedById) {
+    SessionPolicyRules.validate(request);
+    Optional<TenantAdminControlsEntity> existing = findExistingControls();
+    TenantAdminControlsSettings settings =
+        existing
+            .map(entity -> parseControlsSettings(entity.getControls()))
+            .orElseGet(this::createDefaultControlsSettings);
+    SessionPolicySettings current =
+        SessionPolicyRules.withDefaults(settings.getSessionPolicySettings());
+    if (!current.getRevision().equals(request.getRevision())) {
+      throw new SettingsUpdateConflictException(current.getRevision(), request.getRevision());
+    }
+    LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MILLIS);
+    List<SessionPolicyChangeEntity> changes = new java.util.ArrayList<>();
+    collectChanges(SessionPolicyRules.ASKER, current.getAsker(), request.getAsker(), changes);
+    collectChanges(
+        SessionPolicyRules.CONSULTANT, current.getConsultant(), request.getConsultant(), changes);
+    if (changes.isEmpty()) {
+      return current;
+    }
+    SessionPolicySettings updated =
+        new SessionPolicySettings(
+            copy(request.getAsker()),
+            copy(request.getConsultant()),
+            Math.addExact(current.getRevision(), 1L));
+    settings.setSessionPolicySettings(updated);
+    saveControlsSettings(
+        settings, existing.orElseGet(TenantAdminControlsEntity::new), WRITES_SESSION_POLICY);
+    changes.forEach(
+        change -> {
+          // Never let an admin's change read as a system line (null name) in the log.
+          change.setChangedByName(changedByName != null ? changedByName : changedById);
+          change.setChangedById(changedById);
+          change.setEffectiveFrom(now);
+        });
+    sessionPolicyChangeRepository.saveAll(changes);
+    return updated;
+  }
+
+  /**
+   * The audit log, newest first; the lines of one save in form order. Capped at the newest {@value
+   * #SESSION_POLICY_HISTORY_LIMIT} lines. A line this build cannot read (a user type or setting
+   * from a newer build) is skipped with a warning instead of failing the whole log.
+   */
+  public List<SessionPolicyChange> getSessionPolicyHistory() {
+    return sessionPolicyChangeRepository.findTop500ByOrderByEffectiveFromDescIdAsc().stream()
+        .map(TenantAdminControlsService::toSessionPolicyChange)
+        .flatMap(Optional::stream)
+        .toList();
+  }
+
+  private static void collectChanges(
+      String userType,
+      SessionPolicy current,
+      SessionPolicy requested,
+      List<SessionPolicyChangeEntity> changes) {
+    Map<String, String> before = SessionPolicyRules.auditValues(current);
+    SessionPolicyRules.auditValues(requested)
+        .forEach(
+            (setting, newValue) -> {
+              String oldValue = before.get(setting);
+              if (!newValue.equals(oldValue)) {
+                changes.add(
+                    SessionPolicyChangeEntity.builder()
+                        .userType(userType)
+                        .setting(setting)
+                        .oldValue(oldValue)
+                        .newValue(newValue)
+                        .build());
+              }
+            });
+  }
+
+  private static SessionPolicy copy(SessionPolicy policy) {
+    return new SessionPolicy(
+        policy.getInactivityMinutes(),
+        policy.getStaySignedInEnabled(),
+        policy.getStaySignedInMaxDays());
+  }
+
+  private static Optional<SessionPolicyChange> toSessionPolicyChange(
+      SessionPolicyChangeEntity entity) {
+    SessionPolicyChange.UserTypeEnum userType;
+    SessionPolicyChange.SettingEnum setting;
+    try {
+      userType = SessionPolicyChange.UserTypeEnum.fromValue(entity.getUserType());
+      setting = SessionPolicyChange.SettingEnum.fromValue(entity.getSetting());
+    } catch (IllegalArgumentException unknown) {
+      log.warn(
+          "Skipped session policy log line {} with a user type or setting this build does not know",
+          entity.getId());
+      return Optional.empty();
+    }
+    return Optional.of(
+        new SessionPolicyChange(
+                userType,
+                setting,
+                entity.getNewValue(),
+                entity.getEffectiveFrom().toInstant(ZoneOffset.UTC).toString())
+            .oldValue(entity.getOldValue())
+            .changedByName(entity.getChangedByName()));
   }
 
   private AccountInactivitySettings inactivitySettings(TenantAdminControlsSettings settings) {
@@ -370,7 +501,23 @@ public class TenantAdminControlsService {
    */
   private void saveControlsSettings(
       TenantAdminControlsSettings controlsSettings, TenantAdminControlsEntity entity) {
-    entity.setControls(mergeIntoStoredControls(entity.getControls(), controlsSettings));
+    saveControlsSettings(controlsSettings, entity, !WRITES_SESSION_POLICY);
+  }
+
+  private static final boolean WRITES_SESSION_POLICY = true;
+
+  /**
+   * @param writesSessionPolicy only the session-policy save writes {@code sessionPolicySettings},
+   *     so every change reaches its audit log (ORISO-TenantService#400). Every other save keeps the
+   *     stored subtree byte for byte, including values this build could not read and served as
+   *     defaults, and never writes the defaults where nothing was stored.
+   */
+  private void saveControlsSettings(
+      TenantAdminControlsSettings controlsSettings,
+      TenantAdminControlsEntity entity,
+      boolean writesSessionPolicy) {
+    entity.setControls(
+        mergeIntoStoredControls(entity.getControls(), controlsSettings, writesSessionPolicy));
     entity.setUpdateDate(LocalDateTime.now(ZoneOffset.UTC));
     try {
       tenantAdminControlsRepository.saveAndFlush(entity);
@@ -380,9 +527,19 @@ public class TenantAdminControlsService {
   }
 
   private String mergeIntoStoredControls(
-      String storedControlsJson, TenantAdminControlsSettings controlsSettings) {
+      String storedControlsJson,
+      TenantAdminControlsSettings controlsSettings,
+      boolean writesSessionPolicy) {
     ObjectNode controls = readControlsTree(storedControlsJson);
+    JsonNode storedSessionPolicy = controls.get(SESSION_POLICY_KEY);
     controls.setAll(serializeControlsSettingsToTree(controlsSettings));
+    if (!writesSessionPolicy) {
+      if (storedSessionPolicy == null) {
+        controls.remove(SESSION_POLICY_KEY);
+      } else {
+        controls.set(SESSION_POLICY_KEY, storedSessionPolicy);
+      }
+    }
     return controls.toString();
   }
 
@@ -420,6 +577,7 @@ public class TenantAdminControlsService {
       if (!tree.isObject()) {
         return createDefaultControlsSettings();
       }
+      keepReadableSessionPolicyValues((ObjectNode) tree);
       TenantAdminControlsSettings settings =
           OBJECT_MAPPER.treeToValue(tree, TenantAdminControlsSettings.class);
       // kept raw with exact decimals, like the rest of the stored document (#225, #386)
@@ -431,6 +589,78 @@ public class TenantAdminControlsService {
     } catch (JsonProcessingException exception) {
       throw new RuntimeJsonMappingException(exception.getMessage());
     }
+  }
+
+  private static final String SESSION_POLICY_KEY = "sessionPolicySettings";
+
+  /**
+   * The stored session policy is read leniently, value by value (ORISO-TenantService#400): a value
+   * that does not fit its type (a number beyond {@code int}, a fraction, a string, an array, a
+   * non-object user type) or a revision outside {@code 0 .. Long.MAX_VALUE - 1} is dropped here and
+   * served as its default by {@link SessionPolicyRules#withDefaults}. Binding it as is would fail
+   * the whole controls blob, and with it every public tenant lookup. Deliberately strict: the only
+   * writer is the validated session-policy endpoint, which stores plain integers and booleans, so a
+   * coercible value such as {@code "60"} or {@code 60.0} was never written by this service. Only
+   * the in-memory tree changes; the stored document is rewritten by the next session-policy save.
+   */
+  private static void keepReadableSessionPolicyValues(ObjectNode controls) {
+    JsonNode stored = controls.get(SESSION_POLICY_KEY);
+    if (stored == null || stored.isNull()) {
+      return;
+    }
+    if (!stored.isObject()) {
+      log.warn("Stored session policy is not an object; serving defaults");
+      controls.remove(SESSION_POLICY_KEY);
+      return;
+    }
+    ObjectNode readable = OBJECT_MAPPER.createObjectNode();
+    List<String> dropped = new java.util.ArrayList<>();
+    JsonNode revision = stored.get("revision");
+    if (revision != null && !revision.isNull()) {
+      if (revision.isIntegralNumber()
+          && revision.canConvertToLong()
+          && revision.longValue() >= 0
+          && revision.longValue() < Long.MAX_VALUE) {
+        readable.set("revision", revision);
+      } else {
+        dropped.add("revision");
+      }
+    }
+    for (String userType : List.of(SessionPolicyRules.ASKER, SessionPolicyRules.CONSULTANT)) {
+      JsonNode policy = stored.get(userType);
+      if (policy == null || policy.isNull()) {
+        continue;
+      }
+      if (!policy.isObject()) {
+        dropped.add(userType);
+        continue;
+      }
+      ObjectNode kept = readable.putObject(userType);
+      for (String field :
+          List.of(
+              SessionPolicyRules.INACTIVITY_MINUTES,
+              SessionPolicyRules.STAY_SIGNED_IN_ENABLED,
+              SessionPolicyRules.STAY_SIGNED_IN_MAX_DAYS)) {
+        JsonNode value = policy.get(field);
+        if (value == null || value.isNull()) {
+          continue;
+        }
+        boolean fits =
+            SessionPolicyRules.STAY_SIGNED_IN_ENABLED.equals(field)
+                ? value.isBoolean()
+                : value.isIntegralNumber() && value.canConvertToInt();
+        if (fits) {
+          kept.set(field, value);
+        } else {
+          dropped.add(userType + "." + field);
+        }
+      }
+    }
+    if (!dropped.isEmpty()) {
+      log.warn(
+          "Stored session policy values {} are unreadable; serving defaults for them", dropped);
+    }
+    controls.set(SESSION_POLICY_KEY, readable);
   }
 
   /**
@@ -482,6 +712,8 @@ public class TenantAdminControlsService {
     }
     settings.setChatRecoverySettings(recoverySettings(settings));
     settings.setAccountInactivitySettings(inactivitySettings(settings));
+    settings.setSessionPolicySettings(
+        SessionPolicyRules.withDefaults(settings.getSessionPolicySettings()));
     // stored entries win; split-out formats read their pre-#250 rule; every other feature reads
     // the legacy toggles - on every read, so a partial list (#254) never hides a feature
     settings.setPermissionPolicies(
