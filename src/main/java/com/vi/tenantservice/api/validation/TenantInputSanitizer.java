@@ -86,6 +86,8 @@ public class TenantInputSanitizer {
       output.getTheming().setSecondaryColor(sanitizeSeed(theming.getSecondaryColor()));
       output.getTheming().setAccent(sanitizeSeed(theming.getAccent()));
       output.getTheming().setSignal(sanitizeSeed(theming.getSignal()));
+      // A number, range-checked by GreyWarmthValidator; nothing to strip. Null clears it.
+      output.getTheming().setGreyWarmth(theming.getGreyWarmth());
       // loginEffect is a generated enum, not free text — there is nothing to strip,
       // and the enum itself is the whitelist.
       output.getTheming().setLoginEffect(theming.getLoginEffect());

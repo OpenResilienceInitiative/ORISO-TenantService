@@ -186,6 +186,62 @@ class TenantConverterTest {
     assertThat(read.getAvatarSetCounsellors()).isNull();
   }
 
+  @ParameterizedTest
+  @ValueSource(ints = {-12, -7, 0, 12})
+  void toEntity_should_roundTripTheGreyWarmth(int greyWarmth) {
+    // given — ORISO-Frontend#2926 decision C: the Träger tints its grey surfaces
+    MultilingualTenantDTO tenantDTO =
+        new MultilingualTenantTestDataBuilder().tenantDTO().withTheming().build();
+    tenantDTO.getTheming().setGreyWarmth(greyWarmth);
+
+    // when
+    TenantEntity entity = tenantConverter.toEntity(tenantDTO);
+
+    // then — 0 is a choice ("neutral") and is stored, distinct from null
+    assertThat(entity.getThemingGreyWarmth()).isEqualTo(greyWarmth);
+    assertThat(tenantConverter.toDTO(entity, "de").getTheming().getGreyWarmth())
+        .isEqualTo(greyWarmth);
+    assertThat(tenantConverter.toMultilingualDTO(entity).getTheming().getGreyWarmth())
+        .isEqualTo(greyWarmth);
+  }
+
+  @Test
+  void toEntity_should_keepAnUnsetGreyWarmthNullSoThePlatformPaletteStays() {
+    MultilingualTenantDTO tenantDTO =
+        new MultilingualTenantTestDataBuilder().tenantDTO().withTheming().build();
+
+    TenantEntity entity = tenantConverter.toEntity(tenantDTO);
+
+    assertThat(entity.getThemingGreyWarmth()).isNull();
+    assertThat(tenantConverter.toDTO(entity, "de").getTheming().getGreyWarmth()).isNull();
+  }
+
+  @Test
+  void toEntity_should_clearAStoredGreyWarmthOnUpdateWithNull() {
+    TenantEntity stored =
+        tenantConverter.toEntity(
+            new MultilingualTenantTestDataBuilder().tenantDTO().withTheming().build());
+    stored.setThemingGreyWarmth(5);
+    MultilingualTenantDTO update =
+        new MultilingualTenantTestDataBuilder().tenantDTO().withTheming().build();
+
+    tenantConverter.toEntity(stored, update);
+
+    assertThat(stored.getThemingGreyWarmth()).isNull();
+  }
+
+  @Test
+  void toRestrictedTenantDTO_should_exposeTheGreyWarmthToThePublicFrontend() {
+    MultilingualTenantDTO tenantDTO =
+        new MultilingualTenantTestDataBuilder().tenantDTO().withTheming().build();
+    tenantDTO.getTheming().setGreyWarmth(-4);
+    TenantEntity entity = tenantConverter.toEntity(tenantDTO);
+
+    RestrictedTenantDTO restricted = tenantConverter.toRestrictedTenantDTO(entity, "de");
+
+    assertThat(restricted.getTheming().getGreyWarmth()).isEqualTo(-4);
+  }
+
   @Test
   void toEntity_should_roundTripEmailVisibleAndEmailRequired() {
     assertEmailSettingsRoundTrip(true, false);

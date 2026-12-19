@@ -677,7 +677,9 @@ class LiquibaseSchemaDriftIT {
     // all, so the Admin panel's values were accepted and dropped. ddl-auto=validate would catch a
     // missing column via the entity, but only as an opaque context-startup failure - name them.
     for (String column :
-        new String[] {"theming_primary_color", "theming_accent", "theming_signal"}) {
+        new String[] {
+          "theming_primary_color", "theming_accent", "theming_signal", "theming_grey_warmth"
+        }) {
       Integer count =
           jdbcTemplate.queryForObject(
               "SELECT COUNT(*) FROM information_schema.columns"
