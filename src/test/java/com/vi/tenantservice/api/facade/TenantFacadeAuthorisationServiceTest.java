@@ -31,13 +31,12 @@ import com.vi.tenantservice.api.policy.ResolvedPolicyValue;
 import com.vi.tenantservice.api.service.TenantAdminControlsService;
 import com.vi.tenantservice.api.service.TenantPermissionPolicyService;
 import com.vi.tenantservice.api.service.consultingtype.ApplicationSettingsService;
-import com.vi.tenantservice.api.service.consultingtype.ConsultingTypeService;
 import com.vi.tenantservice.api.util.JsonConverter;
 import com.vi.tenantservice.config.security.AuthorisationService;
-import com.vi.tenantservice.consultingtypeservice.generated.web.model.FullConsultingTypeResponseDTO;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -60,11 +59,19 @@ class TenantFacadeAuthorisationServiceTest {
 
   @Mock ApplicationSettingsService applicationSettingsService;
 
-  @Mock ConsultingTypeService consultingTypeService;
+  @Mock Supplier<Boolean> storedFormOfAddress;
 
   @Mock TenantAdminControlsService tenantAdminControlsService;
 
   @Mock TenantPermissionPolicyService tenantPermissionPolicyService;
+
+  private void assertPermissions(MultilingualTenantDTO submitted, TenantEntity existing) {
+    tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
+        submitted,
+        existing,
+        storedFormOfAddress,
+        applicationSettingsService::getApplicationSettings);
+  }
 
   @Test
   void platformTenantAdminMayReadButCannotActForARecipient() {
@@ -223,8 +230,7 @@ class TenantFacadeAuthorisationServiceTest {
         TenantAuthorisationException.class,
         () -> {
           // when
-          tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-              tenantDTO, tenantEntity);
+          assertPermissions(tenantDTO, tenantEntity);
         });
   }
 
@@ -243,8 +249,7 @@ class TenantFacadeAuthorisationServiceTest {
         TenantAuthorisationException.class,
         () -> {
           // when
-          tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-              tenantDTO, tenantEntity);
+          assertPermissions(tenantDTO, tenantEntity);
         });
   }
 
@@ -262,8 +267,7 @@ class TenantFacadeAuthorisationServiceTest {
         TenantAuthorisationException.class,
         () -> {
           // when
-          tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-              tenantDTO, tenantEntity);
+          assertPermissions(tenantDTO, tenantEntity);
         });
   }
 
@@ -280,8 +284,7 @@ class TenantFacadeAuthorisationServiceTest {
         TenantAuthorisationException.class,
         () -> {
           // when
-          tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-              tenantDTO, tenantEntity);
+          assertPermissions(tenantDTO, tenantEntity);
         });
   }
 
@@ -300,8 +303,7 @@ class TenantFacadeAuthorisationServiceTest {
         .thenReturn(false);
 
     // when
-    tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-        tenantDTO, tenantEntity);
+    assertPermissions(tenantDTO, tenantEntity);
   }
 
   @Test
@@ -319,8 +321,7 @@ class TenantFacadeAuthorisationServiceTest {
         .thenReturn(false);
 
     // when
-    tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-        tenantDTO, tenantEntity);
+    assertPermissions(tenantDTO, tenantEntity);
   }
 
   @Test
@@ -338,8 +339,7 @@ class TenantFacadeAuthorisationServiceTest {
     when(tenantFacadeChangeDetectionService.determineChangedSettings(tenantDTO, tenantEntity))
         .thenReturn(Lists.newArrayList());
     // when
-    tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-        tenantDTO, tenantEntity);
+    assertPermissions(tenantDTO, tenantEntity);
   }
 
   @Test
@@ -361,8 +361,7 @@ class TenantFacadeAuthorisationServiceTest {
     when(tenantFacadeChangeDetectionService.determineChangedSettings(tenantDTO, tenantEntity))
         .thenReturn(Lists.newArrayList(TenantSetting.FEATURE_TOOLS_ENABLED));
     // when
-    tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-        tenantDTO, tenantEntity);
+    assertPermissions(tenantDTO, tenantEntity);
   }
 
   @Test
@@ -384,8 +383,7 @@ class TenantFacadeAuthorisationServiceTest {
     assertThrows(
         TenantAuthorisationException.class,
         () -> {
-          tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-              tenantDTO, tenantEntity);
+          assertPermissions(tenantDTO, tenantEntity);
         });
   }
 
@@ -469,10 +467,7 @@ class TenantFacadeAuthorisationServiceTest {
     existing.setSubdomain("own");
 
     assertThatThrownBy(
-            () ->
-                tenantFacadeAuthorisationService
-                    .assertUserHasSufficientPermissionsToChangeAttributes(
-                        new MultilingualTenantDTO().subdomain("other"), existing))
+            () -> assertPermissions(new MultilingualTenantDTO().subdomain("other"), existing))
         .isInstanceOf(TenantAuthorisationException.class);
   }
 
@@ -497,10 +492,7 @@ class TenantFacadeAuthorisationServiceTest {
     // when / then
     TenantAuthorisationException thrown =
         assertThrows(
-            TenantAuthorisationException.class,
-            () ->
-                tenantFacadeAuthorisationService
-                    .assertUserHasSufficientPermissionsToChangeAttributes(changed, existing));
+            TenantAuthorisationException.class, () -> assertPermissions(changed, existing));
 
     // the reason matters: a regression that throws NOT_ALLOWED_TO_CHANGE_SUBDOMAIN, or any other
     // reason, would satisfy the exception type alone and still tell the caller the wrong thing
@@ -522,8 +514,7 @@ class TenantFacadeAuthorisationServiceTest {
     givenAppearanceToggle(false);
 
     // when
-    tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-        unchanged, existing);
+    assertPermissions(unchanged, existing);
 
     // then no exception
   }
@@ -539,8 +530,7 @@ class TenantFacadeAuthorisationServiceTest {
     givenAppearanceToggle(true);
 
     // when
-    tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-        changed, existing);
+    assertPermissions(changed, existing);
 
     // then no exception
   }
@@ -558,8 +548,7 @@ class TenantFacadeAuthorisationServiceTest {
     givenAppearanceToggle(null);
 
     // when
-    tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-        changed, existing);
+    assertPermissions(changed, existing);
 
     // then no exception
   }
@@ -574,8 +563,7 @@ class TenantFacadeAuthorisationServiceTest {
     givenPlatformAdmin();
 
     // when
-    tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-        changed, existing);
+    assertPermissions(changed, existing);
 
     // then no exception - the controls are never consulted for a super admin
     verify(tenantAdminControlsService, org.mockito.Mockito.never()).getControls();
@@ -591,8 +579,7 @@ class TenantFacadeAuthorisationServiceTest {
     givenSingleTenantAdmin();
     when(tenantAdminControlsService.getControls()).thenReturn(null);
 
-    tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-        changed, existing);
+    assertPermissions(changed, existing);
   }
 
   @Test
@@ -605,8 +592,7 @@ class TenantFacadeAuthorisationServiceTest {
     givenSingleTenantAdmin();
     when(tenantAdminControlsService.getControls()).thenReturn(new TenantAdminControls());
 
-    tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-        changed, existing);
+    assertPermissions(changed, existing);
   }
 
   /**
@@ -623,8 +609,7 @@ class TenantFacadeAuthorisationServiceTest {
     givenSingleTenantAdmin();
     givenResolvedAppearancePolicy(true);
 
-    tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
-        changed, existing);
+    assertPermissions(changed, existing);
 
     // the platform row is not consulted once a resolved policy exists for this tenant
     verify(tenantAdminControlsService, org.mockito.Mockito.never()).getControls();
@@ -641,10 +626,7 @@ class TenantFacadeAuthorisationServiceTest {
 
     TenantAuthorisationException thrown =
         assertThrows(
-            TenantAuthorisationException.class,
-            () ->
-                tenantFacadeAuthorisationService
-                    .assertUserHasSufficientPermissionsToChangeAttributes(changed, existing));
+            TenantAuthorisationException.class, () -> assertPermissions(changed, existing));
 
     assertThat(thrown.getCustomHttpHeaders().getFirst("X-Reason"))
         .isEqualTo(HttpStatusExceptionReason.NOT_ALLOWED_TO_CHANGE_APPEARANCE.name());
@@ -898,10 +880,7 @@ class TenantFacadeAuthorisationServiceTest {
     givenResolvedAppearancePolicy(false);
     var denied =
         assertThrows(
-            TenantAuthorisationException.class,
-            () ->
-                tenantFacadeAuthorisationService
-                    .assertUserHasSufficientPermissionsToChangeAttributes(changed, existing));
+            TenantAuthorisationException.class, () -> assertPermissions(changed, existing));
     assertThat(denied.getCustomHttpHeaders().getFirst("X-Reason"))
         .isEqualTo(HttpStatusExceptionReason.NOT_ALLOWED_TO_CHANGE_APPEARANCE.name());
   }
@@ -913,11 +892,10 @@ class TenantFacadeAuthorisationServiceTest {
     givenResolvedAppearancePolicy(false);
     assertThatCode(
             () ->
-                tenantFacadeAuthorisationService
-                    .assertUserHasSufficientPermissionsToChangeAttributes(
-                        new MultilingualTenantDTO()
-                            .theming(new Theming().assistantName(" ").assistantIcon("")),
-                        existing))
+                assertPermissions(
+                    new MultilingualTenantDTO()
+                        .theming(new Theming().assistantName(" ").assistantIcon("")),
+                    existing))
         .doesNotThrowAnyException();
   }
 
@@ -930,14 +908,11 @@ class TenantFacadeAuthorisationServiceTest {
     givenResolvedAppearancePolicy(false);
     assertThatCode(
             () ->
-                tenantFacadeAuthorisationService
-                    .assertUserHasSufficientPermissionsToChangeAttributes(
-                        new MultilingualTenantDTO()
-                            .theming(
-                                new Theming()
-                                    .assistantName("Helper")
-                                    .assistantIcon("robot-7341990")),
-                        existing))
+                assertPermissions(
+                    new MultilingualTenantDTO()
+                        .theming(
+                            new Theming().assistantName("Helper").assistantIcon("robot-7341990")),
+                    existing))
         .doesNotThrowAnyException();
   }
 
@@ -947,14 +922,11 @@ class TenantFacadeAuthorisationServiceTest {
     givenResolvedAppearancePolicy(true);
     assertThatCode(
             () ->
-                tenantFacadeAuthorisationService
-                    .assertUserHasSufficientPermissionsToChangeAttributes(
-                        new MultilingualTenantDTO()
-                            .theming(
-                                new Theming()
-                                    .assistantName("Helper")
-                                    .assistantIcon("robot-7341990")),
-                        tenantWithLogo(null)))
+                assertPermissions(
+                    new MultilingualTenantDTO()
+                        .theming(
+                            new Theming().assistantName("Helper").assistantIcon("robot-7341990")),
+                    tenantWithLogo(null)))
         .doesNotThrowAnyException();
   }
 
@@ -963,20 +935,13 @@ class TenantFacadeAuthorisationServiceTest {
   private void assertRefusedAsAppearance(MultilingualTenantDTO changed, TenantEntity existing) {
     var denied =
         assertThrows(
-            TenantAuthorisationException.class,
-            () ->
-                tenantFacadeAuthorisationService
-                    .assertUserHasSufficientPermissionsToChangeAttributes(changed, existing));
+            TenantAuthorisationException.class, () -> assertPermissions(changed, existing));
     assertThat(denied.getCustomHttpHeaders().getFirst("X-Reason"))
         .isEqualTo(HttpStatusExceptionReason.NOT_ALLOWED_TO_CHANGE_APPEARANCE.name());
   }
 
   private void assertAccepted(MultilingualTenantDTO submitted, TenantEntity existing) {
-    assertThatCode(
-            () ->
-                tenantFacadeAuthorisationService
-                    .assertUserHasSufficientPermissionsToChangeAttributes(submitted, existing))
-        .doesNotThrowAnyException();
+    assertThatCode(() -> assertPermissions(submitted, existing)).doesNotThrowAnyException();
   }
 
   private TenantEntity storedTenant() {
@@ -1011,8 +976,7 @@ class TenantFacadeAuthorisationServiceTest {
   void restrictedAdministratorCannotChangeFormOfAddress() {
     givenSingleTenantAdmin();
     givenResolvedAppearancePolicy(false);
-    when(consultingTypeService.getConsultingTypesByTenantId((int) ID))
-        .thenReturn(new FullConsultingTypeResponseDTO().languageFormal(false));
+    when(storedFormOfAddress.get()).thenReturn(false);
 
     assertRefusedAsAppearance(
         wholeObject()
@@ -1025,8 +989,7 @@ class TenantFacadeAuthorisationServiceTest {
   void restrictedAdministratorCanSendTheWholeObjectUnchanged() {
     givenSingleTenantAdmin();
     givenResolvedAppearancePolicy(false);
-    when(consultingTypeService.getConsultingTypesByTenantId((int) ID))
-        .thenReturn(new FullConsultingTypeResponseDTO().languageFormal(false));
+    when(storedFormOfAddress.get()).thenReturn(false);
     var echoed =
         wholeObject()
             .theming(new Theming().loginEffect(Theming.LoginEffectEnum.NONE))
@@ -1065,8 +1028,7 @@ class TenantFacadeAuthorisationServiceTest {
   void restrictedAdministratorKeepsStoredAvatarSetsWhenAnOlderAdminLeavesThemOut() {
     givenSingleTenantAdmin();
     givenResolvedAppearancePolicy(false);
-    when(consultingTypeService.getConsultingTypesByTenantId((int) ID))
-        .thenReturn(new FullConsultingTypeResponseDTO().languageFormal(false));
+    when(storedFormOfAddress.get()).thenReturn(false);
     var stored = storedTenant();
     stored.setThemingAvatarSetAskers("persons");
     stored.setThemingAvatarSetCounsellors("initials");
@@ -1090,8 +1052,7 @@ class TenantFacadeAuthorisationServiceTest {
     // review: an unknown stored name reads as unset, so leaving it out is no change
     givenSingleTenantAdmin();
     givenResolvedAppearancePolicy(false);
-    when(consultingTypeService.getConsultingTypesByTenantId((int) ID))
-        .thenReturn(new FullConsultingTypeResponseDTO().languageFormal(false));
+    when(storedFormOfAddress.get()).thenReturn(false);
     var stored = storedTenant();
     stored.setThemingAvatarSetAskers("dinosaurs");
     var echoed =
@@ -1138,7 +1099,7 @@ class TenantFacadeAuthorisationServiceTest {
                     .activeLanguages(List.of("de", "en"))
                     .extendedSettings(new ConsultingTypePatchDTO().languageFormal(true))),
         storedTenant());
-    org.mockito.Mockito.verifyNoInteractions(consultingTypeService, tenantPermissionPolicyService);
+    org.mockito.Mockito.verifyNoInteractions(storedFormOfAddress, tenantPermissionPolicyService);
   }
 
   @Test
@@ -1154,7 +1115,7 @@ class TenantFacadeAuthorisationServiceTest {
                     .activeLanguages(List.of("de", "en"))
                     .extendedSettings(new ConsultingTypePatchDTO().languageFormal(true))),
         storedTenant());
-    org.mockito.Mockito.verifyNoInteractions(consultingTypeService);
+    org.mockito.Mockito.verifyNoInteractions(storedFormOfAddress);
   }
 
   // --- Review round: what the lock compares must be what gets stored ---------------------------
@@ -1291,13 +1252,13 @@ class TenantFacadeAuthorisationServiceTest {
   @Test
   void anUnreadableFormOfAddressNeverLetsAChangeThrough() {
     givenRestrictedAdministrator();
-    when(consultingTypeService.getConsultingTypesByTenantId((int) ID))
+    when(storedFormOfAddress.get())
         .thenThrow(new org.springframework.web.client.RestClientException("consulting type down"));
 
     assertThrows(
         org.springframework.web.client.RestClientException.class,
         () ->
-            tenantFacadeAuthorisationService.assertUserHasSufficientPermissionsToChangeAttributes(
+            assertPermissions(
                 wholeObject()
                     .settings(
                         new Settings()

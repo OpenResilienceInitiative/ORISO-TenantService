@@ -1206,7 +1206,6 @@ public class TenantConverter {
             smtpPasswordEncryptionService.encryptNewPassword(
                 normalizeIncomingSmtpPassword(smtpConfig.getPassword())))
         .from(smtpConfig.getFrom())
-        .emailThemeColor(smtpConfig.getEmailThemeColor())
         .build();
   }
 
@@ -1230,8 +1229,7 @@ public class TenantConverter {
         .secure(smtpSettings.isSecure())
         .username(smtpSettings.getUsername())
         .passwordSet(smtpSettings.getPassword() != null && !smtpSettings.getPassword().isBlank())
-        .from(smtpSettings.getFrom())
-        .emailThemeColor(smtpSettings.getEmailThemeColor());
+        .from(smtpSettings.getFrom());
   }
 
   public RestrictedTenantDTO toRestrictedTenantDTO(TenantRestrictedData tenant, String lang) {
@@ -1252,21 +1250,10 @@ public class TenantConverter {
     Settings settings = getSettings(tenant, true);
     settings.setFeatureToolsOICDToken(null);
     settings.setSmtpMode(null);
-    settings.setSmtp(toPublicSmtpConfig(settings.getSmtp()));
+    // No public reader needs the Träger's own mail server (ORISO-Frontend#2926): host, port and
+    // sender stay off the unauthenticated endpoint.
+    settings.setSmtp(null);
     return settings;
-  }
-
-  private SmtpConfig toPublicSmtpConfig(SmtpConfig smtpConfig) {
-    if (smtpConfig == null) {
-      return null;
-    }
-    return new SmtpConfig()
-        .enabled(smtpConfig.getEnabled())
-        .host(smtpConfig.getHost())
-        .port(smtpConfig.getPort())
-        .secure(smtpConfig.getSecure())
-        .from(smtpConfig.getFrom())
-        .emailThemeColor(smtpConfig.getEmailThemeColor());
   }
 
   public BasicTenantLicensingDTO toBasicLicensingTenantDTO(TenantData tenant) {
