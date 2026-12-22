@@ -53,6 +53,7 @@ class TenantControllerDpaConfirmTest {
   @Mock com.vi.tenantservice.api.service.PublicBrandingAssetService publicBrandingAssetService;
 
   @Mock com.vi.tenantservice.api.facade.PlatformDpiaMasterDataFacade platformDpiaMasterDataFacade;
+  @Mock com.vi.tenantservice.api.service.PlatformLegalNoteService platformLegalNoteService;
 
   @InjectMocks private TenantController controller;
 
