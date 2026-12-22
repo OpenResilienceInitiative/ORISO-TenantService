@@ -181,6 +181,17 @@ class SessionPolicySettingsControllerIT {
   }
 
   @Test
+  void theKdgSignOutOfFifteenMinutesCanBeSavedAndReadBack() throws Exception {
+    mvc.perform(
+            put(URL)
+                .with(admin(0))
+                .contentType(APPLICATION_JSON)
+                .content(CHANGED.replace("\"inactivityMinutes\":60", "\"inactivityMinutes\":15")))
+        .andExpect(status().isOk());
+    mvc.perform(get(URL).with(admin(0))).andExpect(jsonPath("$.asker.inactivityMinutes").value(15));
+  }
+
+  @Test
   void staleSaveIsRejectedAndLeavesValuesAndLogUntouched() throws Exception {
     mvc.perform(put(URL).with(admin(0)).contentType(APPLICATION_JSON).content(CHANGED))
         .andExpect(status().isOk());

@@ -1,10 +1,13 @@
 package com.vi.tenantservice.api.policy;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.vi.tenantservice.api.model.SessionPolicy;
 import com.vi.tenantservice.api.model.SessionPolicySettings;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 class SessionPolicyRulesTest {
 
@@ -38,5 +41,19 @@ class SessionPolicyRulesTest {
 
     assertThat(SessionPolicyRules.withDefaults(stored)).isEqualTo(stored);
     SessionPolicyRules.validate(stored);
+  }
+
+  @Test
+  void aSignOutOffTheFifteenMinuteStepsIsRefusedAndServedAsDefault() {
+    var stored =
+        new SessionPolicySettings(
+            new SessionPolicy(18, false, 30), new SessionPolicy(30, false, 30), 1L);
+
+    assertThat(SessionPolicyRules.withDefaults(stored).getAsker().getInactivityMinutes())
+        .isEqualTo(30);
+    assertThatThrownBy(() -> SessionPolicyRules.validate(stored))
+        .isInstanceOfSatisfying(
+            ResponseStatusException.class,
+            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
   }
 }
