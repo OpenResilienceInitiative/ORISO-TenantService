@@ -59,6 +59,7 @@ class TenantControllerBrandingAssetTest {
   @Mock private PublicBrandingAssetService publicBrandingAssetService;
   @Mock private PlatformDpiaMasterDataFacade platformDpiaMasterDataFacade;
   @Mock private DpaSignedNoticeHintService dpaSignedNoticeHintService;
+  @Mock private com.vi.tenantservice.api.service.PlatformLegalNoteService platformLegalNoteService;
 
   @InjectMocks private TenantController controller;
 
