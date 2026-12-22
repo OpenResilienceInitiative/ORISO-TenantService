@@ -201,7 +201,8 @@ class SessionPolicySettingsControllerIT {
       delimiter = '|',
       value = {
         "inactivityMinutes|asker|0",
-        "inactivityMinutes|asker|45",
+        "inactivityMinutes|asker|40",
+        "inactivityMinutes|asker|14",
         "inactivityMinutes|consultant|-30",
         "inactivityMinutes|consultant|630",
         "inactivityMinutes|asker|30.5",

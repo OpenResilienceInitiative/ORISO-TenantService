@@ -3504,7 +3504,7 @@ components:
         inactivityMinutes:
           type: integer
           format: int32
-          description: Minutes without real input before the app signs out. 30 to 600, steps of 30.
+          description: Minutes without real input before the app signs out. 15 to 600, steps of 15.
         staySignedInEnabled:
           type: boolean
           description: Whether the sign-in page offers "stay signed in" to this user type.

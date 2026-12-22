@@ -27,7 +27,8 @@ public final class SessionPolicyRules {
   static final boolean DEFAULT_STAY_SIGNED_IN_ENABLED = false;
   static final int DEFAULT_STAY_SIGNED_IN_MAX_DAYS = 30;
 
-  static final int INACTIVITY_STEP_MINUTES = 30;
+  /** Also the minimum: the KDG defaults sign out after 15 minutes (ADR-049 D7). */
+  static final int INACTIVITY_STEP_MINUTES = 15;
 
   /**
    * Ten hours: the longest session the Keycloak realm allows today ({@code ssoSessionMaxLifespan}

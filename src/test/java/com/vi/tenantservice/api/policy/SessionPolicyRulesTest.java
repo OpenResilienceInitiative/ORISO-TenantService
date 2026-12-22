@@ -12,7 +12,7 @@ class SessionPolicyRulesTest {
   void storedValuesOutsideTheAllowedRangesAreServedAsDefaults() {
     var stored =
         new SessionPolicySettings(
-            new SessionPolicy(0, true, 181), new SessionPolicy(45, false, 31), 4L);
+            new SessionPolicy(0, true, 181), new SessionPolicy(40, false, 31), 4L);
 
     var served = SessionPolicyRules.withDefaults(stored);
 
@@ -28,5 +28,15 @@ class SessionPolicyRulesTest {
             new SessionPolicy(600, true, 180), new SessionPolicy(90, true, 30), 2L);
 
     assertThat(SessionPolicyRules.withDefaults(stored)).isEqualTo(stored);
+  }
+
+  @Test
+  void theKdgSignOutOfFifteenMinutesIsServedUnchanged() {
+    var stored =
+        new SessionPolicySettings(
+            new SessionPolicy(15, true, 7), new SessionPolicy(45, false, 30), 1L);
+
+    assertThat(SessionPolicyRules.withDefaults(stored)).isEqualTo(stored);
+    SessionPolicyRules.validate(stored);
   }
 }
