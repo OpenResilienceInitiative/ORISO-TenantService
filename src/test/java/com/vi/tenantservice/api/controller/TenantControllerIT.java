@@ -965,6 +965,31 @@ class TenantControllerIT {
   }
 
   @Test
+  void olderClientKeepsStoredLiveChatTypingChoiceUntilAnExplicitChange() throws Exception {
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    var key = "featureDisplayNameEditableLiveChatEnabled";
+    var request =
+        mapper.readTree(multilingualTenantTestDataBuilder.tenantDTO().withSettings().jsonify());
+    var settings = (com.fasterxml.jackson.databind.node.ObjectNode) request.get("settings");
+    settings.put(key, true);
+    putTenant1AsTenantAdmin(request.toString()).andExpect(status().isOk());
+
+    // Inspect storage. The effective value returned to guests also depends on the platform policy.
+    settings.remove(key);
+    settings.put("featureAskerEmailEnabled", false);
+    putTenant1AsTenantAdmin(request.toString()).andExpect(status().isOk());
+    var saved = mapper.readTree(storedSettingsOfTenant1());
+    assertThat(saved.path(key)).isEqualTo(mapper.getNodeFactory().booleanNode(true));
+    assertThat(saved.path("featureAskerEmailEnabled"))
+        .isEqualTo(mapper.getNodeFactory().booleanNode(false));
+
+    settings.put(key, false);
+    putTenant1AsTenantAdmin(request.toString()).andExpect(status().isOk());
+    assertThat(mapper.readTree(storedSettingsOfTenant1()).path(key))
+        .isEqualTo(mapper.getNodeFactory().booleanNode(false));
+  }
+
+  @Test
   void olderClientDoesNotReplaceStoredCollectionOptOutsWithDefaults() throws Exception {
     var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
     var keys =

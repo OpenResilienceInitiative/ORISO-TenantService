@@ -217,7 +217,7 @@ public class TenantSettings {
               Map.entry("featureAskerEmailEnabled", true),
               Map.entry("featureAskerEmailCollectionAgencyCounsellingEnabled", true),
               Map.entry("featureDisplayNameEditableAgencyCounsellingEnabled", true),
-              Map.entry("featureDisplayNameEditableLiveChatEnabled", true),
+              Map.entry("featureDisplayNameEditableLiveChatEnabled", false),
               Map.entry("featureDisplayNameEditableSelfHelpEnabled", true),
               Map.entry("featureAskerEmailCollectionSelfHelpEnabled", true),
               Map.entry("featureAskerEmailAgencyCounsellingEnabled", true),

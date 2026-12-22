@@ -173,12 +173,25 @@ class TenantSettingsTest {
     assertThat(JsonConverter.convertToJson(settings).length()).isLessThan(32000);
   }
 
+  @Test
+  void liveChatNameTypingDefaultsOffWithoutReplacingAnExplicitChoice() {
+    assertThat(new TenantSettings().applyDefaults().getFeatureDisplayNameEditableLiveChatEnabled())
+        .isFalse();
+    for (String value : java.util.List.of("null", "false", "true")) {
+      var settings =
+          JsonConverter.convertFromJson(
+                  "{\"featureDisplayNameEditableLiveChatEnabled\":" + value + "}")
+              .applyDefaults();
+      assertThat(settings.getFeatureDisplayNameEditableLiveChatEnabled())
+          .isEqualTo(Boolean.valueOf(value));
+    }
+  }
+
   @org.junit.jupiter.params.ParameterizedTest
   @org.junit.jupiter.params.provider.ValueSource(
       strings = {
         "featureAskerEmailCollectionAgencyCounsellingEnabled",
         "featureDisplayNameEditableAgencyCounsellingEnabled",
-        "featureDisplayNameEditableLiveChatEnabled",
         "featureDisplayNameEditableSelfHelpEnabled",
         "featureAskerEmailCollectionSelfHelpEnabled"
       })
