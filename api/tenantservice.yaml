@@ -2952,7 +2952,7 @@ components:
           description: Whether the advice seeker may type a name in agency counselling. Requires featureDisplayNameEditable and defaults to true when no policy was set.
         featureDisplayNameEditableLiveChatEnabled:
           type: boolean
-          description: Whether the advice seeker may type a name in live chat. Requires featureDisplayNameEditable and defaults to true when no policy was set.
+          description: Whether the advice seeker may type a name in live chat. Requires featureDisplayNameEditable and defaults to false when no policy was set.
         featureDisplayNameEditableSelfHelpEnabled:
           type: boolean
           description: Whether the advice seeker may type a name in self-help. Requires featureDisplayNameEditable and defaults to true when no policy was set.

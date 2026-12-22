@@ -740,7 +740,7 @@ class TenantPermissionPolicyServiceTest {
     assertThat(result.get(42L).get(key))
         .isEqualTo(new ResolvedPolicyValue<>(false, SUGGESTED, false));
     assertThat(result.get(84L).get(key))
-        .isEqualTo(new ResolvedPolicyValue<>(true, SUGGESTED, true));
+        .isEqualTo(new ResolvedPolicyValue<>(false, SUGGESTED, true));
     verify(tenants).findSettingsByIdIn(ids);
     verify(repository).findByTenantIdIn(ids);
     org.mockito.Mockito.verifyNoMoreInteractions(tenants, repository);
@@ -774,7 +774,7 @@ class TenantPermissionPolicyServiceTest {
         .thenReturn(
             java.util.List.of(new com.vi.tenantservice.api.model.TenantSettingsView(42L, json)));
     assertThat(service.getResolvedPolicies(42L).get("featureDisplayNameEditableLiveChatEnabled"))
-        .isEqualTo(new ResolvedPolicyValue<>(true, SUGGESTED, true));
+        .isEqualTo(new ResolvedPolicyValue<>(false, SUGGESTED, true));
   }
 
   @Test
