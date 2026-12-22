@@ -32,6 +32,8 @@ public interface TenantRestrictedData {
 
   String getThemingSignal();
 
+  Integer getThemingGreyWarmth();
+
   String getThemingLoginEffect();
 
   String getThemingAvatarSetAskers();

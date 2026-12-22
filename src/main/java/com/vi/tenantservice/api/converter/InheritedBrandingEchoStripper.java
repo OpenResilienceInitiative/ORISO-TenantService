@@ -70,6 +70,12 @@ public class InheritedBrandingEchoStripper {
         Theming::setSignal);
     stripEcho(
         submitted,
+        existing.getThemingGreyWarmth(),
+        platform.getThemingGreyWarmth(),
+        Theming::getGreyWarmth,
+        Theming::setGreyWarmth);
+    stripEcho(
+        submitted,
         // an unknown stored name reads as unset, so it counts as missing here too
         AvatarSetFields.knownAskers(existing),
         platform.getThemingAvatarSetAskers(),
@@ -111,15 +117,48 @@ public class InheritedBrandingEchoStripper {
         effectivePlatform.getSignal(),
         Theming::getSignal,
         Theming::setSignal);
+    stripEcho(
+        submitted,
+        existing.getThemingGreyWarmth(),
+        effectivePlatform.getGreyWarmth(),
+        Theming::getGreyWarmth,
+        Theming::setGreyWarmth);
   }
 
-  private static void stripEcho(
+  /**
+   * Grautonwärme on update, after the appearance lock check has seen the submitted value. Null or
+   * absent keeps the stored value: an Admin built before the field never sends it. The stored value
+   * re-sent is kept as it is. Any other value equal to the effective platform value is the reset to
+   * "inherit" and is stored as null. {@code effectivePlatform} null means there is nothing to
+   * inherit from (the technical tenant itself); a platform without a value offers no reset either.
+   */
+  public void resolveGreyWarmth(
+      Theming submitted, TenantEntity existing, Theming effectivePlatform) {
+    if (submitted == null || existing == null) {
+      return;
+    }
+    if (submitted.getGreyWarmth() == null) {
+      submitted.setGreyWarmth(existing.getThemingGreyWarmth());
+      return;
+    }
+    if (submitted.getGreyWarmth().equals(existing.getThemingGreyWarmth())) {
+      // Re-saving the stored value is no reset, even if the platform later chose the same value.
+      return;
+    }
+    Integer platformValue = effectivePlatform == null ? null : effectivePlatform.getGreyWarmth();
+    if (submitted.getGreyWarmth().equals(platformValue)) {
+      submitted.setGreyWarmth(null);
+    }
+  }
+
+  private static <T> void stripEcho(
       Theming submitted,
-      String existingValue,
-      String platformValue,
-      Function<Theming, String> getter,
-      BiConsumer<Theming, String> setter) {
-    boolean existingIsMissing = existingValue == null || existingValue.isBlank();
+      T existingValue,
+      T platformValue,
+      Function<Theming, T> getter,
+      BiConsumer<Theming, T> setter) {
+    boolean existingIsMissing =
+        existingValue == null || existingValue instanceof String text && text.isBlank();
     if (existingIsMissing
         && platformValue != null
         && platformValue.equals(getter.apply(submitted))) {

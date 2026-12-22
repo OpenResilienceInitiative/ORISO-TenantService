@@ -121,6 +121,14 @@ public class TenantEntity implements TenantData {
   private String themingSignal;
 
   /**
+   * Grautonwärme (ORISO-Frontend#2926 decision C): -12 (cool) to +12 (warm) tint of the grey
+   * surfaces. {@code null} means never set and follows the platform tenant like {@link
+   * #themingSignal}; unset on the platform too keeps the default palette.
+   */
+  @Column(name = "theming_grey_warmth")
+  private Integer themingGreyWarmth;
+
+  /**
    * Which decorative effect the login stage runs; {@code null} means never configured and is read
    * as NONE. Stored as the enum name rather than an ordinal so the column stays readable and
    * reordering the enum cannot silently repoint existing tenants.
