@@ -151,9 +151,6 @@ public class TenantServiceFacade {
 
   private final @NonNull ConsultingTypePatchDTOConverter consultingTypePatchDTOConverter;
 
-  private final @NonNull TenantFacadeDependentSettingsOverrideService
-      tenantFacadeDependentSettingsOverrideService;
-
   private final @NonNull TenantAdminControlsService tenantAdminControlsService;
 
   private final @NonNull TenantPermissionPolicyService tenantPermissionPolicyService;
@@ -207,8 +204,6 @@ public class TenantServiceFacade {
     validateCreateTenantInput(tenantDTO);
     // The sanitized value is the one that would be stored, so that is the one that is checked.
     subdomainValidator.validateOnCreate(sanitizedTenantDTO.getSubdomain());
-    tenantFacadeDependentSettingsOverrideService.overrideDependentSettingsOnCreate(
-        sanitizedTenantDTO);
     tenantAdminControlsService.stripTenantAdminControlsFromTenantDto(sanitizedTenantDTO);
     var entity = tenantConverter.toEntity(sanitizedTenantDTO);
     ErstantwortPublication.of(entity).requireDisclosureForChangeFrom(ErstantwortPublication.EMPTY);
@@ -445,6 +440,10 @@ public class TenantServiceFacade {
     }
     settings.setSmtpMode(TenantSmtpMode.PLATFORM);
     settings.setSmtp(null);
+    // Topics are always on, whatever the default file or preset says. Decision:
+    // https://github.com/OpenResilienceInitiative/ORISO-Frontend/issues/2926#issuecomment-7620392238
+    settings.setFeatureTopicsEnabled(Boolean.TRUE);
+    settings.setTopicsInRegistrationEnabled(Boolean.TRUE);
     tenant.setSettings(convertToJson(settings));
   }
 
@@ -791,8 +790,6 @@ public class TenantServiceFacade {
                 .orElse(null),
         settings);
     settingsTelemetry.recordSave();
-    tenantFacadeDependentSettingsOverrideService.overrideDependentSettingsOnUpdate(
-        sanitizedTenantDTO, existingTenantEntity);
     tenantAdminControlsService.stripTenantAdminControlsFromTenantDto(sanitizedTenantDTO);
     // toEntity mutates existingTenantEntity, so capture the stored settings first
     var existingSettingsJson = existingTenantEntity.getSettings();

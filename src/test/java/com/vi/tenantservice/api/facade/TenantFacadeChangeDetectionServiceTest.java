@@ -70,11 +70,7 @@ class TenantFacadeChangeDetectionServiceTest {
     assertThat(
             tenantFacadeChangeDetectionService.determineChangedSettings(
                 sanitizedTenantDTO, existingTenant))
-        .contains(
-            FEATURE_DEMOGRAPHICS_ENABLED,
-            FEATURE_TOPICS_ENABLED,
-            ENABLE_TOPICS_IN_REGISTRATION,
-            FEATURE_GROUP_CHAT_V2_ENABLED);
+        .contains(FEATURE_DEMOGRAPHICS_ENABLED, FEATURE_GROUP_CHAT_V2_ENABLED);
   }
 
   @Test
@@ -191,17 +187,19 @@ class TenantFacadeChangeDetectionServiceTest {
     assertThat(
             tenantFacadeChangeDetectionService.determineChangedSettings(
                 sanitizedTenantDTO, existingTenant))
-        .contains(FEATURE_DEMOGRAPHICS_ENABLED, FEATURE_TOPICS_ENABLED);
+        .containsOnly(FEATURE_DEMOGRAPHICS_ENABLED);
   }
 
   @Test
-  void
-      determineChangedSettings_Should_DetectEnableTopicInRegistrationSettingChanges_When_InputDTOContainsDifferentSettingsAsEntity() {
-    // given
+  void determineChangedSettings_Should_IgnoreTopicSwitches_When_InputSwitchesTopicsOff() {
+    // Topics are always on, so a write of the retired switches is no change
+    // Decision:
+    // https://github.com/OpenResilienceInitiative/ORISO-Frontend/issues/2926#issuecomment-7620392238
+    // and needs no permission.
     Settings settings =
         new Settings()
             .featureDemographicsEnabled(true)
-            .featureTopicsEnabled(true)
+            .featureTopicsEnabled(false)
             .topicsInRegistrationEnabled(false);
     MultilingualTenantDTO sanitizedTenantDTO = new MultilingualTenantDTO().settings(settings);
 
@@ -217,7 +215,7 @@ class TenantFacadeChangeDetectionServiceTest {
     assertThat(
             tenantFacadeChangeDetectionService.determineChangedSettings(
                 sanitizedTenantDTO, existingTenant))
-        .contains(ENABLE_TOPICS_IN_REGISTRATION);
+        .isEmpty();
   }
 
   @Test

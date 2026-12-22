@@ -1,0 +1,21 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.4.xsd">
+  <!-- ORISO-Admin#698: the short platform-level imprint and data protection note. -->
+  <changeSet author="oriso" id="platformLegalNote">
+    <createTable tableName="platform_legal_note">
+      <column name="id" type="BIGINT">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="imprint" type="LONGTEXT"/>
+      <column name="data_protection" type="LONGTEXT"/>
+      <column name="update_date" type="DATETIME">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+    <rollback>
+      <dropTable tableName="platform_legal_note"/>
+    </rollback>
+  </changeSet>
+</databaseChangeLog>

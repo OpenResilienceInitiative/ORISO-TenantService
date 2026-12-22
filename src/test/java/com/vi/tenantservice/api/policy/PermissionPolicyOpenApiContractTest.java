@@ -221,7 +221,7 @@ class PermissionPolicyOpenApiContractTest {
   }
 
   @Test
-  void accountPolicyInputDistinguishesOmissionNullFalseAndTrueWhileDomainDefaultsRemainTrue()
+  void accountPolicyInputPreservesOmissionAndExplicitChoicesBeforeApplyingDomainDefaults()
       throws Exception {
     var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
     for (String key :
@@ -246,12 +246,14 @@ class PermissionPolicyOpenApiContractTest {
       }
       var domain =
           mapper.valueToTree(new com.vi.tenantservice.api.model.TenantSettings().applyDefaults());
-      assertThat(domain.path(key).asBoolean()).isTrue();
+      boolean defaultOn = !key.equals("featureDisplayNameEditableLiveChatEnabled");
+      assertThat(domain.path(key).isBoolean()).isTrue();
+      assertThat(domain.path(key).asBoolean()).isEqualTo(defaultOn);
       assertThat(
               com.vi.tenantservice.api.policy.PermissionFeature.byApiKey(key)
                   .orElseThrow()
                   .defaultValue())
-          .isTrue();
+          .isEqualTo(defaultOn);
     }
   }
 }

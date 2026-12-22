@@ -54,7 +54,8 @@ class PermissionFeatureRegistryTest {
   void registryProvidesIndependentAccountPreferences(String key) {
     var collection = PermissionFeature.byApiKey(key);
     assertThat(collection).isPresent();
-    assertThat(collection.orElseThrow().defaultValue()).isTrue();
+    assertThat(collection.orElseThrow().defaultValue())
+        .isEqualTo(!key.equals("featureDisplayNameEditableLiveChatEnabled"));
     assertThat(collection.orElseThrow().legacyToggleKey()).isNull();
     assertThat(PermissionFeature.ASKER_EMAIL_LIVE_CHAT.defaultValue()).isFalse();
   }

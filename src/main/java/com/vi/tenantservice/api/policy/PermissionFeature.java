@@ -134,8 +134,10 @@ public enum PermissionFeature {
   }
 
   public boolean defaultValue() {
+    // ADR-041: a live-chat guest uses the generated name unless typing is explicitly enabled.
     // ORISO-Frontend#2491: the team chat is archived at accept unless a policy says otherwise.
     return this != ASKER_EMAIL_LIVE_CHAT
+        && this != ASKER_DISPLAY_NAME_LIVE_CHAT
         && this != TEAM_DISCUSSION_AFTER_ACCEPT
         && this != MULTIPLE_SUPERVISORS;
   }

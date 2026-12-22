@@ -42,8 +42,8 @@ delivery rules"). Summary:
 - **Request reviewers in the same step that opens the PR.** A PR without
   requested reviewers is not open for review.
 - **Branches:** open PRs against `dev`; `main` is the release branch, and agents
-  never target it (releases are done by Hassan). `ORISO-E2E` is the explicit
-  exception and integrates into `pre-dev`.
+  never target it (releases are done by Hassan). `ORISO-E2E` also opens PRs
+  against `dev`.
 - **Pre-Dev changes need explicit authorization.** Deploying images, mutating
   config or data on the Pre-Dev server only happens with an explicit per-task
   instruction from Frank that names Pre-Dev. Read-only inspection is fine.
