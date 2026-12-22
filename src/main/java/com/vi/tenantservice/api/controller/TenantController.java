@@ -23,6 +23,7 @@ import com.vi.tenantservice.api.model.DpaVersionedAdminSignRequestDTO;
 import com.vi.tenantservice.api.model.MultilingualTenantDTO;
 import com.vi.tenantservice.api.model.NextFreeTenantIdDTO;
 import com.vi.tenantservice.api.model.PlatformDpiaMasterDataDTO;
+import com.vi.tenantservice.api.model.PlatformLegalNoteDTO;
 import com.vi.tenantservice.api.model.PublicDpaForwardRequestDTO;
 import com.vi.tenantservice.api.model.PublicDpiaMasterDataDTO;
 import com.vi.tenantservice.api.model.RestrictedTenantDTO;
@@ -60,6 +61,7 @@ import com.vi.tenantservice.api.service.DpaNotPublishedException;
 import com.vi.tenantservice.api.service.DpaSignedNoticeHintService;
 import com.vi.tenantservice.api.service.InvalidDpaSignTokenException;
 import com.vi.tenantservice.api.service.MediaSizeLimitExceededException;
+import com.vi.tenantservice.api.service.PlatformLegalNoteService;
 import com.vi.tenantservice.api.service.PublicBrandingAssetService;
 import com.vi.tenantservice.api.service.TenantDpaService;
 import com.vi.tenantservice.api.service.TenantIdAllocationService;
@@ -131,6 +133,7 @@ public class TenantController implements TenantApi, TenantadminApi {
   private final @NonNull TenantMediaService tenantMediaService;
   private final @NonNull TenantIdAllocationService tenantIdAllocationService;
   private final @NonNull PlatformDpiaMasterDataFacade platformDpiaMasterDataFacade;
+  private final @NonNull PlatformLegalNoteService platformLegalNoteService;
 
   /**
    * Public read-only preview of the exact DPA version referenced by a valid sign token. Merely
@@ -815,6 +818,28 @@ public class TenantController implements TenantApi, TenantadminApi {
       @Valid PlatformDpiaMasterDataDTO platformDpiaMasterDataDTO) {
     return new ResponseEntity<>(
         platformDpiaMasterDataFacade.updateMasterData(platformDpiaMasterDataDTO), HttpStatus.OK);
+  }
+
+  @Override
+  @PreAuthorize(
+      "hasAuthority('AUTHORIZATION_GET_ALL_TENANTS')"
+          + " and @tenantFacadeAuthorisationService.mayListEveryTenant()")
+  public ResponseEntity<PlatformLegalNoteDTO> getPlatformLegalNote() {
+    return ResponseEntity.ok(platformLegalNoteService.getNote());
+  }
+
+  @Override
+  @PreAuthorize(
+      "hasAuthority('AUTHORIZATION_GET_ALL_TENANTS')"
+          + " and @tenantFacadeAuthorisationService.mayListEveryTenant()")
+  public ResponseEntity<PlatformLegalNoteDTO> updatePlatformLegalNote(
+      @Valid PlatformLegalNoteDTO platformLegalNoteDTO) {
+    return ResponseEntity.ok(platformLegalNoteService.updateNote(platformLegalNoteDTO));
+  }
+
+  @Override
+  public ResponseEntity<PlatformLegalNoteDTO> getPublicPlatformLegalNote() {
+    return ResponseEntity.ok(platformLegalNoteService.getNote());
   }
 
   @Override

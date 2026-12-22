@@ -582,6 +582,51 @@ paths:
           description: FORBIDDEN - only super admin can update platform DPIA master data
         500:
           description: INTERNAL SERVER ERROR - server encountered unexpected condition
+  /tenantadmin/platform-legal-note:
+    get:
+      tags:
+        - tenant-controller
+      summary: 'Gets the platform legal note for editing [Authorization: Super admin]'
+      operationId: getPlatformLegalNote
+      responses:
+        200:
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformLegalNoteDTO'
+        401:
+          description: UNAUTHORIZED - no/invalid Keycloak token
+        403:
+          description: FORBIDDEN - only super admin can access the platform legal note
+        500:
+          description: INTERNAL SERVER ERROR - server encountered unexpected condition
+    put:
+      tags:
+        - tenant-controller
+      summary: 'Replaces the platform legal note [Authorization: Super admin]'
+      operationId: updatePlatformLegalNote
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              $ref: '#/components/schemas/PlatformLegalNoteDTO'
+      responses:
+        200:
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformLegalNoteDTO'
+        400:
+          description: BAD REQUEST - unknown language key or text longer than 4000 characters
+        401:
+          description: UNAUTHORIZED - no/invalid Keycloak token
+        403:
+          description: FORBIDDEN - only super admin can update the platform legal note
+        500:
+          description: INTERNAL SERVER ERROR - server encountered unexpected condition
   /tenantadmin/translation/keys:
     get:
       tags:
@@ -1397,6 +1442,26 @@ paths:
           description: Not found
         400:
           description: BAD REQUEST - invalid/incomplete request or body object
+        500:
+          description: INTERNAL SERVER ERROR - server encountered unexpected condition
+  /tenant/public/platform/legal-note:
+    summary: 'Short platform-level imprint and data protection note'
+    description: >-
+      The operator's short note shown behind the legal links before any Beratungsstelle is chosen
+      (ORISO-Admin#698). Plain text per language. An empty map means nothing is maintained and the
+      client shows its shipped default.
+    get:
+      tags:
+        - tenant-controller
+      summary: 'Gets the platform legal note [Authorization: no-auth]'
+      operationId: getPublicPlatformLegalNote
+      responses:
+        200:
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformLegalNoteDTO'
         500:
           description: INTERNAL SERVER ERROR - server encountered unexpected condition
   /tenant/public/dpia:
@@ -3265,6 +3330,20 @@ components:
     # renderers. Public consumers additionally get the resolved tenant branding
     # (PublicDpiaMasterDataDTO). Deliberately NO secrets and NO free-form maps here:
     # every field is typed so nothing secret can ride along unnoticed.
+    PlatformLegalNoteDTO:
+      type: object
+      properties:
+        imprint:
+          type: object
+          description: Plain text per language key (de, de@informal, en, ...).
+          additionalProperties:
+            type: string
+        dataProtection:
+          type: object
+          description: Plain text per language key (de, de@informal, en, ...).
+          additionalProperties:
+            type: string
+
     PlatformDpiaMasterDataDTO:
       type: object
       properties:
