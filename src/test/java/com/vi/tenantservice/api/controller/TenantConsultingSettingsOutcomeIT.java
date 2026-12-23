@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vi.tenantservice.TenantServiceApplication;
 import com.vi.tenantservice.api.authorisation.RoleAuthorizationAuthorityMapper;
 import com.vi.tenantservice.api.model.ConsultingTypePatchDTO;
@@ -224,17 +225,21 @@ class TenantConsultingSettingsOutcomeIT {
         assertThat(
                 registry.get(PATCH).tag("outcome", outcome.metricOutcome).timer().getId().getTags())
             .hasSize(1);
-        assertThat(measurements)
-            .singleElement()
-            .satisfies(
-                line ->
-                    assertThat(line.substring(line.indexOf(MEASUREMENT_LOG)).stripTrailing())
-                        .matches(
-                            MEASUREMENT_LOG
-                                + requestId.get()
-                                + " outcome="
-                                + outcome.metricOutcome
-                                + " elapsedMs=[0-9]+"));
+        assertThat(measurements).hasSize(1);
+        // The shared test JVM can have either the plain or the structured console encoder.
+        // Match the entire message in both cases so trailing application data still fails.
+        String line = measurements.getFirst();
+        String message =
+            line.stripLeading().startsWith("{")
+                ? new ObjectMapper().readTree(line).requiredAt("/log/message").textValue()
+                : line.substring(line.indexOf(MEASUREMENT_LOG)).stripTrailing();
+        assertThat(message)
+            .matches(
+                MEASUREMENT_LOG
+                    + requestId.get()
+                    + " outcome="
+                    + outcome.metricOutcome
+                    + " elapsedMs=[0-9]+");
       }
     } finally {
       ctsDatabase.shutdown();
