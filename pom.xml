@@ -15,7 +15,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.2</version>
+        <version>4.1.4</version>
         <relativePath/>
     </parent>
 
@@ -54,14 +54,8 @@
         <mockito.version>5.24.0</mockito.version>
         <!-- Image CVE gate (Trivy, fixable HIGH/CRITICAL). Same pins as ORISO-AgencyService;
              drop each one once the Spring Boot parent manages the fixed version. -->
-        <!-- CVE-2026-55276 and related auth-bypass issues in Tomcat 11.0.22; 11.0.29 adds the fix
-             for CVE-2026-118028 (RewriteValve). -->
-        <tomcat.version>11.0.29</tomcat.version>
         <!-- CVE-2026-84939: FreeMarker path traversal via malformed locale. -->
         <freemarker.version>2.3.35</freemarker.version>
-        <!-- CVE-2026-68497 / CVE-2026-89407: Jackson 2.21.4 and 3.1.4. -->
-        <jackson-2-bom.version>2.21.7</jackson-2-bom.version>
-        <jackson-bom.version>3.1.7</jackson-bom.version>
         <!-- CVE-2026-54399 / CVE-2026-54428: httpcore5 5.3.6. -->
         <httpcore5.version>5.4.4</httpcore5.version>
     </properties>
