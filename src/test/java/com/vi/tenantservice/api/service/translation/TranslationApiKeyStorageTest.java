@@ -54,7 +54,11 @@ class TranslationApiKeyStorageTest {
             new SmtpPasswordEncryptionService("dGVzdC1zZWNyZXQtdGVzdC1zZWNyZXQtMzJieXRlcyE="));
     tenantAdminControlsService =
         new TenantAdminControlsService(
-            tenantAdminControlsRepository, tenantConverter, encryptionService);
+            tenantAdminControlsRepository,
+            org.mockito.Mockito.mock(
+                com.vi.tenantservice.api.repository.SessionPolicyChangeRepository.class),
+            tenantConverter,
+            encryptionService);
   }
 
   @Test
@@ -341,7 +345,11 @@ class TranslationApiKeyStorageTest {
         new TranslationApiKeyEncryptionService(new SmtpPasswordEncryptionService(""));
     var service =
         new TenantAdminControlsService(
-            tenantAdminControlsRepository, tenantConverter, withoutSecret);
+            tenantAdminControlsRepository,
+            org.mockito.Mockito.mock(
+                com.vi.tenantservice.api.repository.SessionPolicyChangeRepository.class),
+            tenantConverter,
+            withoutSecret);
 
     assertThatThrownBy(() -> service.setTranslationApiKey("mistral", RAW_KEY))
         .isInstanceOfSatisfying(

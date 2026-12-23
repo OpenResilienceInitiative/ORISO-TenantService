@@ -195,8 +195,10 @@ class AccountInactivitySettingsControllerIT {
           (com.fasterxml.jackson.databind.node.ObjectNode)
               new ObjectMapper().readTree(response).at("/settings/tenantAdminControls");
       controls.properties().removeIf(entry -> entry.getValue().isNull());
-      assertThat(controls.size()).isEqualTo(2);
+      assertThat(controls.size()).isEqualTo(3);
       assertThat(controls.has("chatRecoverySettings")).isTrue();
+      // ORISO-TenantService#400: the app reads the sign-out rules before sign-in.
+      assertThat(controls.has("sessionPolicySettings")).isTrue();
     }
   }
 
