@@ -1557,7 +1557,12 @@ class TenantServiceFacadeTest {
 
     tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
 
-    verify(consultingTypeService, org.mockito.Mockito.times(tenantAdmin ? 1 : 0))
+    if (!tenantAdmin) {
+      verify(consultingTypeService, org.mockito.Mockito.never())
+          .patchConsultingType(any(), any(), any(), any());
+      return;
+    }
+    verify(consultingTypeService)
         .patchConsultingType(
             Mockito.eq(ID.intValue()),
             Mockito.eq(CONSULTING_TYPE_ID),

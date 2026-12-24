@@ -316,6 +316,27 @@ class PlatformDpiaMasterDataControllerIT {
   }
 
   @Test
+  void emptySectionList_Should_leaveMasterDataAlone() throws Exception {
+    saveFullMasterData();
+
+    putAsPlatformAdmin("{\"sections\":[]}").andExpect(jsonPath("$.operator.shortName", is("DCV")));
+    putAsPlatformAdmin("{\"sections\":null}")
+        .andExpect(jsonPath("$.operator.shortName", is("DCV")));
+  }
+
+  @Test
+  void savingOneSection_Should_keepTheOthers() throws Exception {
+    putAsPlatformAdmin(sections("governance", "<p>live</p>", "PUBLISHED"));
+
+    putAsPlatformAdmin(sections("annexIndex", "<p>draft</p>", "DRAFT"))
+        .andExpect(jsonPath("$.sections", hasSize(2)));
+    mockMvc
+        .perform(get(PUBLIC_DPIA_RESOURCE))
+        .andExpect(jsonPath("$.sections", hasSize(1)))
+        .andExpect(jsonPath("$.sections[0].text", is("<p>live</p>")));
+  }
+
+  @Test
   void sectionsAndMasterData_Should_notOverwriteEachOther() throws Exception {
     saveFullMasterData();
     putAsPlatformAdmin(sections("escalationChain", "<p>Chain</p>", "PUBLISHED"))

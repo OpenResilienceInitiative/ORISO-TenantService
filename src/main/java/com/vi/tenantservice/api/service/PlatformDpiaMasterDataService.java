@@ -9,6 +9,7 @@ import com.vi.tenantservice.api.validation.InputSanitizer;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.NonNull;
@@ -50,24 +51,27 @@ public class PlatformDpiaMasterDataService {
         platformDpiaMasterDataRepository
             .findById(PlatformDpiaMasterDataEntity.SINGLETON_ID)
             .orElseThrow();
-    if (!isSectionsOnly(masterData)) {
+    if (carriesMasterData(masterData)) {
       platformDpiaMasterDataConverter.applyDtoToEntity(masterData, entity);
       sanitizeFreeTextFields(entity);
     }
     entity.setUpdateDate(LocalDateTime.now(ZoneOffset.UTC));
-    platformDpiaSectionTextService.apply(masterData.getSections());
+    platformDpiaSectionTextService.apply(
+        Objects.requireNonNullElse(masterData.getSections(), List.of()));
     return platformDpiaMasterDataConverter
         .toDto(platformDpiaMasterDataRepository.save(entity))
         .sections(platformDpiaSectionTextService.getEditorSections());
   }
 
-  /** The section editor sends no master data; that must not read as "clear it all". */
-  private boolean isSectionsOnly(PlatformDpiaMasterDataDTO masterData) {
-    return !masterData.getSections().isEmpty()
-        && masterData.getOperator() == null
-        && masterData.getSupervisoryAuthority() == null
-        && masterData.getDocument() == null
-        && masterData.getKeyFigures() == null;
+  /**
+   * A request without any master data group is a sections write, also with an empty or null list;
+   * it must not read as "clear it all".
+   */
+  private boolean carriesMasterData(PlatformDpiaMasterDataDTO masterData) {
+    return masterData.getOperator() != null
+        || masterData.getSupervisoryAuthority() != null
+        || masterData.getDocument() != null
+        || masterData.getKeyFigures() != null;
   }
 
   private void sanitizeFreeTextFields(PlatformDpiaMasterDataEntity entity) {

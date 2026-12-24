@@ -1589,10 +1589,13 @@ public class TenantServiceFacade {
       Map<String, BooleanPermissionPolicy> policies =
           EffectivePermissionSettingsApplier.toBooleanPolicies(resolvedPolicies);
       dto.setPermissionPolicies(policies);
+      // A tenant without stored settings reads sparse; there is no tile to derive from.
+      boolean hasTiles =
+          dto.getSettings() != null && dto.getSettings().getFeatureCallsEnabled() != null;
       effectivePermissionSettingsApplier.applyPolicies(dto.getSettings(), policies);
       effectivePermissionSettingsApplier.applyTo(dto.getSettings(), controls);
       // #380: after every policy and control, so nothing overrides a tile.
-      if (dto.getSettings() != null) {
+      if (hasTiles) {
         LegacyMasterSwitches.derive(dto.getSettings());
       }
       if (dto.getSettings() != null && controls != null) {

@@ -82,6 +82,10 @@ class LegacyMasterSwitchesTest {
     call.accept(onlyCall, true);
     assertThat(derived(onlyCall).getIsVideoCallAllowed()).isFalse();
 
+    var onlyMaster = allOff().isVideoCallAllowed(false);
+    master.accept(onlyMaster, true);
+    assertThat(derived(onlyMaster).getIsVideoCallAllowed()).isFalse();
+
     var both = allOff().isVideoCallAllowed(false);
     master.accept(both, true);
     call.accept(both, true);
