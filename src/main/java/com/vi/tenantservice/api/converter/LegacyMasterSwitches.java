@@ -5,8 +5,10 @@ import com.vi.tenantservice.api.model.Settings;
 /**
  * ORISO-TenantService#380: {@code isVideoCallAllowed} and {@code featureGroupChatV2Enabled} no
  * longer have a control of their own. Both are derived from the conversation-type tiles; whatever
- * is stored or submitted for them is overwritten. The rule matches ORISO-Admin's {@code
- * derivedLegacySettings.ts}. Supervision and team chat calls do not count.
+ * is stored or submitted for them is overwritten. Every conversation type with call switches
+ * counts, each behind its own master: the consulting type's switch also gates team chats and
+ * internal groups, so leaving one out would refuse its calls. ORISO-Admin's {@code
+ * derivedLegacySettings.ts} still counts only 1:1, live chat and self-help.
  *
  * <p>Pass effective settings (defaults filled, platform and Träger policies applied).
  */
@@ -22,19 +24,31 @@ public final class LegacyMasterSwitches {
   }
 
   private static boolean callsAllowed(Settings s) {
-    boolean oneOnOne =
-        on(s.getFeatureCallsEnabled())
-            && (on(s.getFeatureVideoCallsOneOnOneChatsEnabled())
-                || on(s.getFeatureAudioCallsOneOnOneChatsEnabled()));
-    boolean liveChat =
-        on(s.getFeatureAnonymousChatEnabled())
-            && (on(s.getFeatureVideoCallsAnonymousChatsEnabled())
-                || on(s.getFeatureAudioCallsAnonymousChatsEnabled()));
-    boolean group =
-        on(s.getFeatureSelfHelpGroupsEnabled())
-            && (on(s.getFeatureVideoCallsGroupChatsEnabled())
-                || on(s.getFeatureAudioCallsGroupChatsEnabled()));
-    return oneOnOne || liveChat || group;
+    return offers(
+            s.getFeatureCallsEnabled(),
+            s.getFeatureVideoCallsOneOnOneChatsEnabled(),
+            s.getFeatureAudioCallsOneOnOneChatsEnabled())
+        || offers(
+            s.getFeatureAnonymousChatEnabled(),
+            s.getFeatureVideoCallsAnonymousChatsEnabled(),
+            s.getFeatureAudioCallsAnonymousChatsEnabled())
+        // Self-help and internal groups share the group call switches.
+        || offers(
+            on(s.getFeatureSelfHelpGroupsEnabled()) || on(s.getFeatureInternalGroupChatEnabled()),
+            s.getFeatureVideoCallsGroupChatsEnabled(),
+            s.getFeatureAudioCallsGroupChatsEnabled())
+        || offers(
+            s.getFeatureTeamDiscussionEnabled(),
+            s.getFeatureVideoCallsTeamDiscussionsEnabled(),
+            s.getFeatureAudioCallsTeamDiscussionsEnabled())
+        || offers(
+            s.getFeatureSupervisionEnabled(),
+            s.getFeatureVideoCallsSupervisionChatsEnabled(),
+            s.getFeatureAudioCallsSupervisionChatsEnabled());
+  }
+
+  private static boolean offers(Boolean tileMaster, Boolean video, Boolean audio) {
+    return on(tileMaster) && (on(video) || on(audio));
   }
 
   private static boolean on(Boolean value) {

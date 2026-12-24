@@ -14,6 +14,12 @@ class LegacyMasterSwitchesTest {
         .featureAnonymousChatEnabled(false)
         .featureSelfHelpGroupsEnabled(false)
         .featureInternalGroupChatEnabled(false)
+        .featureTeamDiscussionEnabled(false)
+        .featureSupervisionEnabled(false)
+        .featureVideoCallsTeamDiscussionsEnabled(false)
+        .featureAudioCallsTeamDiscussionsEnabled(false)
+        .featureVideoCallsSupervisionChatsEnabled(false)
+        .featureAudioCallsSupervisionChatsEnabled(false)
         .featureVideoCallsOneOnOneChatsEnabled(false)
         .featureAudioCallsOneOnOneChatsEnabled(false)
         .featureVideoCallsAnonymousChatsEnabled(false)
@@ -51,6 +57,24 @@ class LegacyMasterSwitchesTest {
         Settings::setFeatureSelfHelpGroupsEnabled, Settings::setFeatureVideoCallsGroupChatsEnabled);
     tile(
         Settings::setFeatureSelfHelpGroupsEnabled, Settings::setFeatureAudioCallsGroupChatsEnabled);
+    tile(
+        Settings::setFeatureInternalGroupChatEnabled,
+        Settings::setFeatureVideoCallsGroupChatsEnabled);
+    tile(
+        Settings::setFeatureInternalGroupChatEnabled,
+        Settings::setFeatureAudioCallsGroupChatsEnabled);
+    tile(
+        Settings::setFeatureTeamDiscussionEnabled,
+        Settings::setFeatureVideoCallsTeamDiscussionsEnabled);
+    tile(
+        Settings::setFeatureTeamDiscussionEnabled,
+        Settings::setFeatureAudioCallsTeamDiscussionsEnabled);
+    tile(
+        Settings::setFeatureSupervisionEnabled,
+        Settings::setFeatureVideoCallsSupervisionChatsEnabled);
+    tile(
+        Settings::setFeatureSupervisionEnabled,
+        Settings::setFeatureAudioCallsSupervisionChatsEnabled);
   }
 
   private void tile(BiConsumer<Settings, Boolean> master, BiConsumer<Settings, Boolean> call) {
@@ -62,19 +86,6 @@ class LegacyMasterSwitchesTest {
     master.accept(both, true);
     call.accept(both, true);
     assertThat(derived(both).getIsVideoCallAllowed()).isTrue();
-  }
-
-  @Test
-  void derive_Should_ignoreSupervisionAndTeamChatCalls() {
-    var settings =
-        allOff()
-            .featureSupervisionEnabled(true)
-            .featureVideoCallsSupervisionChatsEnabled(true)
-            .featureTeamDiscussionEnabled(true)
-            .featureVideoCallsTeamDiscussionsEnabled(true)
-            .featureAudioCallsTeamDiscussionsEnabled(true);
-
-    assertThat(derived(settings).getIsVideoCallAllowed()).isFalse();
   }
 
   @Test
