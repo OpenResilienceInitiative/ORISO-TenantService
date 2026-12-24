@@ -8,6 +8,14 @@ on:
       - pre-dev
 
       - 'speed/**'
+# Publishes of one branch run one after another. Two merges seconds apart
+# would otherwise race on the moving branch tag, and the older image could win
+# (ORISO-Helm#183). `queue: max` keeps every waiting commit's run.
+concurrency:
+  group: ci-main-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
 env:
   REGISTRY: ghcr.io
   ORG: openresilienceinitiative
