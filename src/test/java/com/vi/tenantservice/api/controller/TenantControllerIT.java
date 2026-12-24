@@ -1261,6 +1261,44 @@ class TenantControllerIT {
   }
 
   @Test
+  void updateTenant_Should_dropStoredSmtpPassword_When_mailServerChanges() throws Exception {
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    putTenant1AsTenantAdmin(tenant1RequestWithSmtpMode("own-secret", "OWN"))
+        .andExpect(status().isOk());
+
+    // another host with a blank or masked password is refused and the stored settings stay
+    var otherHost = mapper.readTree(tenant1RequestWithSmtpMode("", "OWN"));
+    ((com.fasterxml.jackson.databind.node.ObjectNode) otherHost.get("settings").get("smtp"))
+        .put("host", "other.example.org");
+    putTenant1AsTenantAdmin(mapper.writeValueAsString(otherHost))
+        .andExpect(status().isUnprocessableEntity());
+    ((com.fasterxml.jackson.databind.node.ObjectNode) otherHost.get("settings").get("smtp"))
+        .put("password", "********");
+    putTenant1AsTenantAdmin(mapper.writeValueAsString(otherHost))
+        .andExpect(status().isUnprocessableEntity());
+    org.assertj.core.api.Assertions.assertThat(storedSettingsOfTenant1())
+        .contains("smtp.example.org");
+    org.assertj.core.api.Assertions.assertThat(storedSmtpPasswordOfTenant1Decrypted())
+        .isEqualTo("own-secret");
+
+    // switching to the platform server with another host must not carry the password over either
+    var platform = mapper.readTree(tenant1RequestWithSmtpMode("", "PLATFORM"));
+    ((com.fasterxml.jackson.databind.node.ObjectNode) platform.get("settings").get("smtp"))
+        .put("host", "other.example.org");
+    putTenant1AsTenantAdmin(mapper.writeValueAsString(platform))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.smtp.passwordSet").value(false));
+
+    // typing the password again for the new server works
+    var retyped = mapper.readTree(tenant1RequestWithSmtpMode("new-secret", "OWN"));
+    ((com.fasterxml.jackson.databind.node.ObjectNode) retyped.get("settings").get("smtp"))
+        .put("host", "other.example.org");
+    putTenant1AsTenantAdmin(mapper.writeValueAsString(retyped)).andExpect(status().isOk());
+    org.assertj.core.api.Assertions.assertThat(storedSmtpPasswordOfTenant1Decrypted())
+        .isEqualTo("new-secret");
+  }
+
+  @Test
   void updateTenant_Should_notClassifyLegacyModeWhenRequestOmitsIt() throws Exception {
     org.assertj.core.api.Assertions.assertThat(storedSettingsOfTenant1())
         .doesNotContain("\"smtpMode\":\"PLATFORM\"")
@@ -1334,11 +1372,13 @@ class TenantControllerIT {
                 .withSmtpHost("changed.example.org")
                 .jsonify())
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.settings.smtp.passwordSet").value(true));
-    org.assertj.core.api.Assertions.assertThat(storedSmtpPasswordOfTenant1Decrypted())
-        .isEqualTo("initial-secret");
+        // a password belongs to the mail server it was entered for
+        .andExpect(jsonPath("$.settings.smtp.passwordSet").value(false));
     org.assertj.core.api.Assertions.assertThat(storedSettingsOfTenant1())
         .contains("changed.example.org");
+
+    putTenant1AsTenantAdmin(tenant1RequestWithSmtpPassword("initial-secret"))
+        .andExpect(status().isOk());
 
     putTenant1AsTenantAdmin(tenant1RequestWithSmtpPassword("********")).andExpect(status().isOk());
     org.assertj.core.api.Assertions.assertThat(storedSmtpPasswordOfTenant1Decrypted())

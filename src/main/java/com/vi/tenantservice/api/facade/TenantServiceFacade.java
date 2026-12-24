@@ -46,6 +46,7 @@ import com.vi.tenantservice.api.model.TenantPermissionPolicies;
 import com.vi.tenantservice.api.model.TenantRestrictedData;
 import com.vi.tenantservice.api.model.TenantSettings;
 import com.vi.tenantservice.api.model.TenantSmtpMode;
+import com.vi.tenantservice.api.model.TenantSmtpSettings;
 import com.vi.tenantservice.api.model.TenantStatisticsNameDTO;
 import com.vi.tenantservice.api.model.Theming;
 import com.vi.tenantservice.api.service.AssistantIdentityValidator;
@@ -96,6 +97,7 @@ import java.util.function.Supplier;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -824,7 +826,9 @@ public class TenantServiceFacade {
 
   /**
    * The API is write-only for the SMTP password (#182): clients send it blank, absent or masked
-   * when it should stay unchanged, so the stored value must survive the settings full-replace.
+   * when it should stay unchanged, so the stored value must survive the settings full-replace. It
+   * survives only for the mail server it was entered for: with a new host it has to be typed again,
+   * otherwise the test mail would hand it to a server its owner never gave it to.
    */
   private void preserveStoredSmtpPassword(String existingSettingsJson, TenantEntity updatedEntity) {
     if (existingSettingsJson == null || updatedEntity.getSettings() == null) {
@@ -846,11 +850,17 @@ public class TenantServiceFacade {
     }
     if (existingSettings.getSmtp() == null
         || existingSettings.getSmtp().getPassword() == null
-        || existingSettings.getSmtp().getPassword().isBlank()) {
+        || existingSettings.getSmtp().getPassword().isBlank()
+        || !isSameSmtpHost(existingSettings.getSmtp(), updatedSettings.getSmtp())) {
       return;
     }
     updatedSettings.getSmtp().setPassword(existingSettings.getSmtp().getPassword());
     updatedEntity.setSettings(convertToJson(updatedSettings));
+  }
+
+  private static boolean isSameSmtpHost(TenantSmtpSettings stored, TenantSmtpSettings updated) {
+    return StringUtils.equalsIgnoreCase(
+        StringUtils.trim(stored.getHost()), StringUtils.trim(updated.getHost()));
   }
 
   private void preserveStoredSmtpMode(
