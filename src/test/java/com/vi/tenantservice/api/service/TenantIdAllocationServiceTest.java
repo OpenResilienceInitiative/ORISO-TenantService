@@ -16,6 +16,7 @@ import com.vi.tenantservice.api.repository.TenantIdReservationRepository;
 import com.vi.tenantservice.api.repository.TenantRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -176,17 +177,26 @@ class TenantIdAllocationServiceTest {
   }
 
   @Test
-  void metrics_Should_countARelease_OnlyWhen_theTransactionCommits() {
+  void metrics_Should_countReleasesAndAutoAssignments_OnlyWhen_theTransactionCommits() {
     when(reservationRepository.deleteByTenantIdAndStatus(5L, TenantIdReservationStatus.RESERVED))
         .thenReturn(1);
+
+    releaseAndAssignInTransaction(
+        sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+    assertThat(events("released")).isZero();
+    assertThat(events("auto_allocated")).isZero();
+
+    releaseAndAssignInTransaction(TransactionSynchronization::afterCommit);
+    assertThat(events("released")).isEqualTo(1);
+    assertThat(events("auto_allocated")).isEqualTo(1);
+  }
+
+  private void releaseAndAssignInTransaction(Consumer<TransactionSynchronization> end) {
     TransactionSynchronizationManager.initSynchronization();
     try {
       allocationService.release(5L);
-      assertThat(events("released")).isZero();
-
-      TransactionSynchronizationManager.getSynchronizations()
-          .forEach(TransactionSynchronization::afterCommit);
-      assertThat(events("released")).isEqualTo(1);
+      allocationService.assignIdForNewTenant(TenantEntity.builder().build(), null);
+      TransactionSynchronizationManager.getSynchronizations().forEach(end);
     } finally {
       TransactionSynchronizationManager.clearSynchronization();
     }
