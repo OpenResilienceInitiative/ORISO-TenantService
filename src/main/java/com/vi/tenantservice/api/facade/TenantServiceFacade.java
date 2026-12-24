@@ -377,6 +377,7 @@ public class TenantServiceFacade {
         return tenantService.create(entity, null);
       } catch (TenantIdAllocationConflictException conflict) {
         if (attempt >= MAX_AUTO_ID_CREATE_ATTEMPTS) {
+          tenantIdAllocationService.recordExhausted();
           throw new TenantIdAllocationExhaustedException(
               "Could not allocate an AUTO tenant ID after " + attempt + " attempts", conflict);
         }
