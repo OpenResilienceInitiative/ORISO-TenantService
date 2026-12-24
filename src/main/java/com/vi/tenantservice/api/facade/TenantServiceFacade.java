@@ -859,8 +859,10 @@ public class TenantServiceFacade {
   }
 
   private static boolean isSameSmtpHost(TenantSmtpSettings stored, TenantSmtpSettings updated) {
-    return StringUtils.equalsIgnoreCase(
-        StringUtils.trim(stored.getHost()), StringUtils.trim(updated.getHost()));
+    var host = StringUtils.trim(updated.getHost());
+    // ASCII only: ignoring case would otherwise count look-alike letters such as U+017F as "s"
+    return StringUtils.isAsciiPrintable(host)
+        && host.equalsIgnoreCase(StringUtils.trim(stored.getHost()));
   }
 
   private void preserveStoredSmtpMode(

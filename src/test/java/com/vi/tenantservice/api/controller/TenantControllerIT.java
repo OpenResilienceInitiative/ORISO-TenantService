@@ -1281,6 +1281,17 @@ class TenantControllerIT {
     org.assertj.core.api.Assertions.assertThat(storedSmtpPasswordOfTenant1Decrypted())
         .isEqualTo("own-secret");
 
+    // a look-alike host is another host; different case is the same one
+    ((com.fasterxml.jackson.databind.node.ObjectNode) otherHost.get("settings").get("smtp"))
+        .put("host", "\u017Fmtp.example.org");
+    putTenant1AsTenantAdmin(mapper.writeValueAsString(otherHost))
+        .andExpect(status().isUnprocessableEntity());
+    ((com.fasterxml.jackson.databind.node.ObjectNode) otherHost.get("settings").get("smtp"))
+        .put("host", "SMTP.example.org");
+    putTenant1AsTenantAdmin(mapper.writeValueAsString(otherHost)).andExpect(status().isOk());
+    org.assertj.core.api.Assertions.assertThat(storedSmtpPasswordOfTenant1Decrypted())
+        .isEqualTo("own-secret");
+
     // switching to the platform server with another host must not carry the password over either
     var platform = mapper.readTree(tenant1RequestWithSmtpMode("", "PLATFORM"));
     ((com.fasterxml.jackson.databind.node.ObjectNode) platform.get("settings").get("smtp"))
