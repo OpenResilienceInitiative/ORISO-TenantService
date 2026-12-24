@@ -51,6 +51,14 @@ class TenantSmtpTestServiceTest {
   }
 
   @Test
+  void traegerAdminWithTheTenantAdminRoleMaySendTheTest() {
+    when(auth.hasRole("single-tenant-admin")).thenReturn(false);
+    when(auth.hasRole("tenant-admin")).thenReturn(true);
+    test.send(40L);
+    verify(delivery).deliverTest(40L, "admin@example.org", "de");
+  }
+
+  @Test
   void platformModeDoesNotFallBackOrReportSuccess() {
     when(delivery.deliverTest(40L, "admin@example.org", "de")).thenReturn(false);
     assertThatThrownBy(() -> test.send(40L))

@@ -271,8 +271,8 @@ class SystemEmailDeliveryControllerTest {
   }
 
   @Test
-  void onlySingleTenantAdminCanStartABodylessTest() throws Exception {
-    for (String variant : List.of("valid", "admin", "wrong-tenant", "unverified")) {
+  void onlyTheTraegerAdminCanStartABodylessTest() throws Exception {
+    for (String variant : List.of("valid", "wrong-tenant", "unverified")) {
       mvc.perform(
               post("/tenant/40/smtp-test-deliveries")
                   .header("Authorization", "Bearer " + token(variant)))
@@ -290,6 +290,10 @@ class SystemEmailDeliveryControllerTest {
                 .header("Authorization", "Bearer " + token("single-admin")))
         .andExpect(status().isNoContent())
         .andExpect(header().string("Cache-Control", "no-store"));
-    verify(smtpTest).send(40L);
+    mvc.perform(
+            post("/tenant/40/smtp-test-deliveries")
+                .header("Authorization", "Bearer " + token("admin")))
+        .andExpect(status().isNoContent());
+    verify(smtpTest, times(2)).send(40L);
   }
 }
