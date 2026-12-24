@@ -3107,7 +3107,6 @@ components:
           description: "Effective advice-seeker notification channel permission for BrowserLiveChat. Email additionally requires featureAskerEmailEnabled."
         featureLiveChatAccountConversionEnabled:
           type: boolean
-          default: false
           description: "May an advice seeker turn the temporary live-chat guest account into a lasting one (ORISO-Frontend#2798). Opt-in: reads false when never stored. Omitted on update = keep the stored value."
         featureAskerBrowserSelfHelpEnabled:
           type: boolean
