@@ -8,11 +8,13 @@ import static org.apache.commons.collections4.ListUtils.emptyIfNull;
 import com.google.common.base.Suppliers;
 import com.google.common.collect.Lists;
 import com.vi.tenantservice.api.authorisation.Authority.AuthorityValue;
+import com.vi.tenantservice.api.authorisation.UserRole;
 import com.vi.tenantservice.api.converter.AvatarSetFields;
 import com.vi.tenantservice.api.converter.ConsultingTypePatchDTOConverter;
 import com.vi.tenantservice.api.converter.EffectivePermissionSettingsApplier;
 import com.vi.tenantservice.api.converter.EffectiveThemingApplier;
 import com.vi.tenantservice.api.converter.InheritedBrandingEchoStripper;
+import com.vi.tenantservice.api.converter.LegacyMasterSwitches;
 import com.vi.tenantservice.api.converter.TenantConverter;
 import com.vi.tenantservice.api.exception.ConsultingSettingsOutcomeUnknownException;
 import com.vi.tenantservice.api.exception.TenantBadRequestException;
@@ -27,6 +29,7 @@ import com.vi.tenantservice.api.model.AdminTenantDTO;
 import com.vi.tenantservice.api.model.BasicTenantLicensingDTO;
 import com.vi.tenantservice.api.model.BooleanPermissionPolicy;
 import com.vi.tenantservice.api.model.ChatRecoverySettings;
+import com.vi.tenantservice.api.model.ConsultingSettingsSyncResult;
 import com.vi.tenantservice.api.model.ConsultingTypePatchDTO;
 import com.vi.tenantservice.api.model.MultilingualContent;
 import com.vi.tenantservice.api.model.MultilingualTenantDTO;
@@ -50,6 +53,7 @@ import com.vi.tenantservice.api.model.TenantStatisticsNameDTO;
 import com.vi.tenantservice.api.model.Theming;
 import com.vi.tenantservice.api.service.AssistantIdentityValidator;
 import com.vi.tenantservice.api.service.DeletionAuditReporter;
+import com.vi.tenantservice.api.service.LegacyMasterSwitchResolver;
 import com.vi.tenantservice.api.service.NewTenantPresetService;
 import com.vi.tenantservice.api.service.SingleDomainTenantOverrideService;
 import com.vi.tenantservice.api.service.TenantAdminControlsService;
@@ -160,6 +164,8 @@ public class TenantServiceFacade {
   private final @NonNull EffectivePermissionSettingsApplier effectivePermissionSettingsApplier;
 
   private final @NonNull EffectiveThemingApplier effectiveThemingApplier;
+
+  private final @NonNull LegacyMasterSwitchResolver legacyMasterSwitchResolver;
 
   private final @NonNull InheritedBrandingEchoStripper inheritedBrandingEchoStripper;
 
@@ -723,6 +729,75 @@ public class TenantServiceFacade {
     return readBack;
   }
 
+  /**
+   * #380: a submitted {@code isVideoCallAllowed} is ignored and the derived value is synced
+   * instead. ConsultingTypeService lets only {@code tenant-admin} change this switch, so for any
+   * other caller it is left as stored there rather than failing the whole save; {@link
+   * #syncConsultingSettings()} catches it up.
+   */
+  private ConsultingTypePatchDTO withDerivedCalls(
+      Long tenantId,
+      String settingsJson,
+      FullConsultingTypeResponseDTO current,
+      ConsultingTypePatchDTO requested) {
+    var result = requested == null ? new ConsultingTypePatchDTO() : requested;
+    result.setIsVideoCallAllowed(null);
+    // Without a consulting type, the derived value alone is no reason to create one.
+    boolean reachesConsultingType =
+        current != null || consultingTypePatchDTOConverter.changes(null, result).isPresent();
+    if (reachesConsultingType && authorisationService.hasRole(UserRole.TENANT_ADMIN.getValue())) {
+      result.setIsVideoCallAllowed(
+          legacyMasterSwitchResolver.effective(settingsJson, tenantId).getIsVideoCallAllowed());
+    }
+    return result;
+  }
+
+  /**
+   * #380: brings the consulting type of every Träger in line with its derived {@code
+   * isVideoCallAllowed}. It runs with the platform administrator's token, because
+   * ConsultingTypeService accepts no other identity for this write and TenantService holds none of
+   * its own. Safe to repeat: a consulting type that already matches is not written.
+   */
+  public ConsultingSettingsSyncResult syncConsultingSettings() {
+    if (!tenantFacadeAuthorisationService.isPlatformAdministrator()) {
+      throw new AccessDeniedException(
+          "Only the platform administrator may sync consulting settings");
+    }
+    var result = new ConsultingSettingsSyncResult();
+    for (var tenant : tenantService.getAllTenants()) {
+      Long tenantId = tenant.getId();
+      if (tenantId == TECHNICAL_TENANT_ID) {
+        continue;
+      }
+      try {
+        var current = consultingTypeService.getConsultingTypesByTenantId(Math.toIntExact(tenantId));
+        if (current == null) {
+          result.addMissingItem(tenantId);
+          continue;
+        }
+        var requested =
+            new ConsultingTypePatchDTO()
+                .isVideoCallAllowed(
+                    legacyMasterSwitchResolver
+                        .effective(tenant.getSettings(), tenantId)
+                        .getIsVideoCallAllowed());
+        if (consultingTypePatchDTOConverter.changes(current, requested).isEmpty()) {
+          result.addUnchangedItem(tenantId);
+          continue;
+        }
+        updateExtendedSettingsAsConsultingType(tenantId, current, requested);
+        result.addUpdatedItem(tenantId);
+      } catch (RuntimeException failure) {
+        log.warn(
+            "Consulting settings sync failed for tenant {} ({})",
+            tenantId,
+            failure.getClass().getSimpleName());
+        result.addFailedItem(tenantId);
+      }
+    }
+    return result;
+  }
+
   private FullConsultingTypeResponseDTO readAfterUnconfirmedResponse(Long tenantId) {
     try {
       return consultingTypeService.getConsultingTypesByTenantId(Math.toIntExact(tenantId));
@@ -807,6 +882,11 @@ public class TenantServiceFacade {
     preserveStoredOptOutFlags(existingSettingsJson, updatedEntity, sanitizedTenantDTO);
     preserveStoredAccountFlags(existingSettingsJson, updatedEntity, sanitizedTenantDTO);
     setContentActivationDates(updatedEntity, sanitizedTenantDTO);
+    if (sanitizedTenantDTO.getSettings() != null) {
+      updatedEntity.setSettings(
+          legacyMasterSwitchResolver.withStoredLegacySwitches(
+              updatedEntity.getSettings(), tenantId));
+    }
     var entityToSave = updatedEntity;
     updatedEntity =
         tenantLegalVersionService.saveRecordingPublications(
@@ -817,7 +897,11 @@ public class TenantServiceFacade {
             current.get(),
             sanitizedTenantDTO.getSettings() == null
                 ? null
-                : sanitizedTenantDTO.getSettings().getExtendedSettings());
+                : withDerivedCalls(
+                    tenantId,
+                    updatedEntity.getSettings(),
+                    current.get(),
+                    sanitizedTenantDTO.getSettings().getExtendedSettings()));
     log.info("Tenant with id {} updated", existingTenantEntity.getId());
     return getConvertedAndEnrichedTenant(updatedEntity, confirmedConsultingType);
   }
@@ -1098,6 +1182,7 @@ public class TenantServiceFacade {
     }
     var tenantDTO =
         tenantConverter.toDTO(tenantById.get(), translationService.getCurrentLanguageContext());
+    deriveLegacySwitches(tenantDTO.getSettings(), tenantById.get());
     tenantAdminControlsService.enrichTenantDtoWithTenantAdminControls(tenantDTO);
     return Optional.of(tenantDTO);
   }
@@ -1140,6 +1225,11 @@ public class TenantServiceFacade {
     tenantAdminControlsService.enrichTenantDtoWithTenantAdminControls(multilingualTenantDTO);
     enrichWithAdminDataIfSuperadmin(multilingualTenantDTO);
     enrichWithConsultingTypeSettings(multilingualTenantDTO, consultingType);
+    var settings = multilingualTenantDTO.getSettings();
+    deriveLegacySwitches(settings, tenantEntity);
+    if (settings != null && settings.getExtendedSettings() != null) {
+      settings.getExtendedSettings().setIsVideoCallAllowed(settings.getIsVideoCallAllowed());
+    }
     return multilingualTenantDTO;
   }
 
@@ -1369,6 +1459,16 @@ public class TenantServiceFacade {
    * effective feature flags (forced-off disabled, enforced-on locked on) without seeing the
    * controls themselves. See ADR-013 P4.
    */
+  /** Replaces only the two legacy switches; the other admin settings stay the tenant's own. */
+  private void deriveLegacySwitches(Settings settings, TenantData tenant) {
+    if (settings == null) {
+      return;
+    }
+    var effective = legacyMasterSwitchResolver.effective(tenant.getSettings(), tenant.getId());
+    settings.setIsVideoCallAllowed(effective.getIsVideoCallAllowed());
+    settings.setFeatureGroupChatV2Enabled(effective.getFeatureGroupChatV2Enabled());
+  }
+
   private RestrictedTenantDTO withEffectivePermissions(RestrictedTenantDTO dto) {
     return dto == null ? null : withEffectivePermissions(dto, dto.getId());
   }
@@ -1449,19 +1549,14 @@ public class TenantServiceFacade {
       dto.setCalendar(calendar);
       dto.setCaseSharing(caseSharing);
       Map<String, BooleanPermissionPolicy> policies =
-          resolvedPolicies.entrySet().stream()
-              .collect(
-                  java.util.stream.Collectors.toUnmodifiableMap(
-                      Map.Entry::getKey,
-                      entry ->
-                          new BooleanPermissionPolicy(
-                                  entry.getValue().value(),
-                                  com.vi.tenantservice.api.model.PermissionPolicyMode.valueOf(
-                                      entry.getValue().mode().name()))
-                              .inherited(entry.getValue().inherited())));
+          EffectivePermissionSettingsApplier.toBooleanPolicies(resolvedPolicies);
       dto.setPermissionPolicies(policies);
       effectivePermissionSettingsApplier.applyPolicies(dto.getSettings(), policies);
       effectivePermissionSettingsApplier.applyTo(dto.getSettings(), controls);
+      // #380: after every policy and control, so nothing overrides a tile.
+      if (dto.getSettings() != null) {
+        LegacyMasterSwitches.derive(dto.getSettings());
+      }
       if (dto.getSettings() != null && controls != null) {
         // Account creation needs the current role defaults, never platform secrets or write access.
         dto.getSettings()

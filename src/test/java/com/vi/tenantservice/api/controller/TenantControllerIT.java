@@ -2694,13 +2694,13 @@ class TenantControllerIT {
                 .id(CONSULTING_TYPE_ID)
                 .tenantId(1)
                 .languageFormal(true)
-                .isVideoCallAllowed(false));
+                .isVideoCallAllowed(true));
 
     putTenant1WithExtendedSettings(
             new com.vi.tenantservice.api.model.ConsultingTypePatchDTO().languageFormal(true))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.settings.extendedSettings.languageFormal").value(true))
-        .andExpect(jsonPath("$.settings.extendedSettings.isVideoCallAllowed").value(false));
+        .andExpect(jsonPath("$.settings.extendedSettings.isVideoCallAllowed").value(true));
 
     verify(consultingTypeService).getConsultingTypesByTenantId(1);
     verify(consultingTypeService).createDefaultConsultingTypes(1L);
@@ -2762,7 +2762,8 @@ class TenantControllerIT {
             new FullConsultingTypeResponseDTO()
                 .id(CONSULTING_TYPE_ID)
                 .tenantId(1)
-                .languageFormal(true));
+                .languageFormal(true)
+                .isVideoCallAllowed(true));
     when(consultingTypeService.createDefaultConsultingTypes(1L))
         .thenThrow(new ResourceAccessException("Lost create response"));
     var requested =

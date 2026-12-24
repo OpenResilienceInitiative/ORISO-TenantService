@@ -178,12 +178,18 @@ class TenantServiceFacadeTest {
 
   @Mock private com.vi.tenantservice.api.service.DeletionAuditReporter deletionAuditReporter;
 
+  @Mock private com.vi.tenantservice.api.service.LegacyMasterSwitchResolver legacySwitches;
+
   @InjectMocks private TenantServiceFacade tenantServiceFacade;
 
   @BeforeEach
   public void initialize() {
     ReflectionTestUtils.setField(tenantServiceFacade, "entityManager", entityManager);
     tenantEntity.setId(ID);
+    lenient().when(legacySwitches.effective(any(), any())).thenReturn(new Settings());
+    lenient()
+        .when(legacySwitches.withStoredLegacySwitches(any(), any()))
+        .thenAnswer(invocation -> invocation.getArgument(0));
     // The history service wraps the real save; the mock has to run it like the real one does.
     lenient()
         .when(tenantLegalVersionService.saveRecordingPublications(any(), any()))
@@ -1525,6 +1531,38 @@ class TenantServiceFacadeTest {
           // when
           tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
         });
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+  void updateTenantSyncsTheDerivedCallSwitchOnlyForACallerWhoMayChangeIt(boolean tenantAdmin) {
+    var submitted = getMultilingualTenantDTO();
+    submitted.getSettings().setExtendedSettings(null);
+    when(tenantInputSanitizer.sanitize(tenantMultilingualDTO)).thenReturn(submitted);
+    when(tenantService.findTenantById(ID)).thenReturn(Optional.of(tenantEntity));
+    when(converter.toEntity(tenantEntity, submitted)).thenReturn(tenantEntity);
+    when(tenantService.update(eq(tenantEntity), any())).thenReturn(tenantEntity);
+    when(converter.toMultilingualDTO(tenantEntity)).thenReturn(submitted);
+    when(authorisationService.hasRole("tenant-admin")).thenReturn(tenantAdmin);
+    lenient()
+        .when(legacySwitches.effective(any(), any()))
+        .thenReturn(new Settings().isVideoCallAllowed(true));
+    var stored =
+        new FullConsultingTypeResponseDTO().id(CONSULTING_TYPE_ID).isVideoCallAllowed(false);
+    when(consultingTypeService.getConsultingTypesByTenantId(ID.intValue())).thenReturn(stored);
+    lenient()
+        .when(consultingTypeService.patchConsultingType(any(), any(), any(), any()))
+        .thenReturn(
+            new FullConsultingTypeResponseDTO().id(CONSULTING_TYPE_ID).isVideoCallAllowed(true));
+
+    tenantServiceFacade.updateTenant(ID, tenantMultilingualDTO);
+
+    verify(consultingTypeService, org.mockito.Mockito.times(tenantAdmin ? 1 : 0))
+        .patchConsultingType(
+            Mockito.eq(ID.intValue()),
+            Mockito.eq(CONSULTING_TYPE_ID),
+            org.mockito.ArgumentMatchers.argThat(patch -> patch.getIsVideoCallAllowed()),
+            any());
   }
 
   @Test
