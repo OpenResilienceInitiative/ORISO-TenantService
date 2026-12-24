@@ -286,7 +286,7 @@ class PlatformDpiaMasterDataControllerIT {
   void draft_Should_notBePublic_andShouldNotReplaceThePublishedText() throws Exception {
     putAsPlatformAdmin(sections("governance", "<p>first draft</p>", "DRAFT"))
         .andExpect(jsonPath("$.sections[0].status", is("DRAFT")));
-    mockMvc.perform(get(PUBLIC_DPIA_RESOURCE)).andExpect(jsonPath("$.sections", hasSize(0)));
+    mockMvc.perform(get(PUBLIC_DPIA_RESOURCE)).andExpect(jsonPath("$.sections").doesNotExist());
 
     putAsPlatformAdmin(sections("governance", "<p>live</p>", "PUBLISHED"));
     putAsPlatformAdmin(sections("governance", "<p>next</p>", "DRAFT"))
@@ -312,7 +312,7 @@ class PlatformDpiaMasterDataControllerIT {
 
     putAsPlatformAdmin(sections("annexIndex", "<p></p>", "PUBLISHED"))
         .andExpect(jsonPath("$.sections", hasSize(0)));
-    mockMvc.perform(get(PUBLIC_DPIA_RESOURCE)).andExpect(jsonPath("$.sections", hasSize(0)));
+    mockMvc.perform(get(PUBLIC_DPIA_RESOURCE)).andExpect(jsonPath("$.sections").doesNotExist());
   }
 
   @Test
@@ -365,7 +365,7 @@ class PlatformDpiaMasterDataControllerIT {
                 .contentType(APPLICATION_JSON)
                 .content(sections("governance", "<p>x</p>", "PUBLISHED")))
         .andExpect(status().isForbidden());
-    mockMvc.perform(get(PUBLIC_DPIA_RESOURCE)).andExpect(jsonPath("$.sections", hasSize(0)));
+    mockMvc.perform(get(PUBLIC_DPIA_RESOURCE)).andExpect(jsonPath("$.sections").doesNotExist());
   }
 
   @Test
@@ -425,7 +425,9 @@ class PlatformDpiaMasterDataControllerIT {
                 .contentType(APPLICATION_JSON))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.operator").exists())
-        .andExpect(jsonPath("$.operator.legalName").doesNotExist());
+        .andExpect(jsonPath("$.operator.legalName").doesNotExist())
+        // the editor tells a service with free texts from an older one by this key
+        .andExpect(jsonPath("$.sections", hasSize(0)));
   }
 
   @Test
