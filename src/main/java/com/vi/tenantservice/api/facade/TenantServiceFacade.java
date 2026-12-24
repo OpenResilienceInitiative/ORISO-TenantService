@@ -1589,7 +1589,7 @@ public class TenantServiceFacade {
       Map<String, BooleanPermissionPolicy> policies =
           EffectivePermissionSettingsApplier.toBooleanPolicies(resolvedPolicies);
       dto.setPermissionPolicies(policies);
-      // A tenant without stored settings reads sparse; there is no tile to derive from.
+      // A tenant without stored settings reads sparse, without any tile.
       boolean hasTiles =
           dto.getSettings() != null && dto.getSettings().getFeatureCallsEnabled() != null;
       effectivePermissionSettingsApplier.applyPolicies(dto.getSettings(), policies);
@@ -1597,6 +1597,12 @@ public class TenantServiceFacade {
       // #380: after every policy and control, so nothing overrides a tile.
       if (hasTiles) {
         LegacyMasterSwitches.derive(dto.getSettings());
+      } else if (dto.getSettings() != null) {
+        // The signed-in reads derive both switches from the defaults; this read must agree.
+        var defaults = legacyMasterSwitchResolver.effective(null, dto.getId());
+        dto.getSettings()
+            .isVideoCallAllowed(defaults.getIsVideoCallAllowed())
+            .featureGroupChatV2Enabled(defaults.getFeatureGroupChatV2Enabled());
       }
       if (dto.getSettings() != null && controls != null) {
         // Account creation needs the current role defaults, never platform secrets or write access.

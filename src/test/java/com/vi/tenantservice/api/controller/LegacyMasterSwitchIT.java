@@ -19,6 +19,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vi.tenantservice.TenantServiceApplication;
 import com.vi.tenantservice.api.config.apiclient.ApplicationSettingsApiControllerFactory;
@@ -42,6 +43,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -136,6 +138,29 @@ class LegacyMasterSwitchIT {
     mvc.perform(get("/tenant/public/id/1"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.settings.featureGroupChatV2Enabled", is(false)));
+  }
+
+  @Test
+  void publicAndSignedInReadAgreeForATenantWithoutStoredSettings() throws Exception {
+    store(1L, null);
+
+    var signedIn = settingsOf(get("/tenant/1").with(admin(1L)));
+    var anonymous = settingsOf(get("/tenant/public/id/1"));
+
+    for (var key : new String[] {"isVideoCallAllowed", "featureGroupChatV2Enabled"}) {
+      assertThat(anonymous.hasNonNull(key)).as(key).isTrue();
+      assertThat(anonymous.get(key)).as(key).isEqualTo(signedIn.get(key));
+    }
+  }
+
+  private JsonNode settingsOf(MockHttpServletRequestBuilder request) throws Exception {
+    var body =
+        mvc.perform(request)
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    return new ObjectMapper().readTree(body).get("settings");
   }
 
   private RequestPostProcessor admin(long tenantId) {
