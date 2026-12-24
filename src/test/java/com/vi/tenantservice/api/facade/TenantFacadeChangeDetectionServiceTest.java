@@ -70,7 +70,7 @@ class TenantFacadeChangeDetectionServiceTest {
     assertThat(
             tenantFacadeChangeDetectionService.determineChangedSettings(
                 sanitizedTenantDTO, existingTenant))
-        .contains(FEATURE_DEMOGRAPHICS_ENABLED, FEATURE_GROUP_CHAT_V2_ENABLED);
+        .contains(FEATURE_DEMOGRAPHICS_ENABLED);
   }
 
   @Test
@@ -220,7 +220,7 @@ class TenantFacadeChangeDetectionServiceTest {
 
   @Test
   void
-      determineChangedSettings_Should_DetectGroupChatV2FeatureChanges_When_InputDTOContainsDifferentSettingsAsEntity() {
+      determineChangedSettings_Should_DetectFormatFlagChanges_When_UnsetFlagsFollowAChangedGroupChatV2() {
     // given
     Settings settings = new Settings().featureGroupChatV2Enabled(false);
     MultilingualTenantDTO sanitizedTenantDTO = new MultilingualTenantDTO().settings(settings);
@@ -230,14 +230,13 @@ class TenantFacadeChangeDetectionServiceTest {
     TenantEntity existingTenant =
         TenantEntity.builder().settings(convertToJson(existingTenantSettings)).build();
     // when, then — the stored split flags were never set, so they follow featureGroupChatV2Enabled
-    // (true). Turning group chat off flips their effective value too, so all three are reported.
+    // (true). Turning group chat off flips their effective value, so both are reported. The old
+    // switch itself is derived (#380) and needs no permission of its own.
     assertThat(
             tenantFacadeChangeDetectionService.determineChangedSettings(
                 sanitizedTenantDTO, existingTenant))
         .containsExactlyInAnyOrder(
-            FEATURE_GROUP_CHAT_V2_ENABLED,
-            FEATURE_INTERNAL_GROUP_CHAT_ENABLED,
-            FEATURE_SELF_HELP_GROUPS_ENABLED);
+            FEATURE_INTERNAL_GROUP_CHAT_ENABLED, FEATURE_SELF_HELP_GROUPS_ENABLED);
   }
 
   @Test
