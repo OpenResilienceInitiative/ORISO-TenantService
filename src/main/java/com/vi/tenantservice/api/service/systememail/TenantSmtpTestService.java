@@ -21,7 +21,8 @@ public class TenantSmtpTestService {
   private final PlatformTransactionManager transactionManager;
 
   public void send(long tenantId) {
-    if (!authorisation.hasRole("single-tenant-admin")
+    if (TenantSmtpTestIdentity.TRAEGER_ADMIN_ROLES.stream().noneMatch(authorisation::hasRole)
+        || tenantId <= 0
         || authorisation.hasRole("technical")
         || !authorisation.findTenantIdInAccessToken().filter(id -> id == tenantId).isPresent()) {
       throw new AccessDeniedException("Tenant SMTP test is restricted to its admin");

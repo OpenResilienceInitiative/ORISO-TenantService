@@ -13,8 +13,8 @@ paths:
       operationId: sendTenantSmtpTestMail
       summary: Send one test mail through the tenant's own SMTP server to the calling admin
       description: >-
-        Requires a validated JWT with role single-tenant-admin (not technical), a tenantId claim
-        equal to the path, and email_verified=true. The recipient is always the caller's verified
+        Requires a validated JWT with role tenant-admin or single-tenant-admin (not technical), a
+        tenantId claim above 0 and equal to the path, and email_verified=true. The recipient is always the caller's verified
         email; the caller supplies no recipient, credentials or message, and a non-empty body is
         rejected. Uses the stored OWN SMTP settings even when tenant system notification emails
         are switched off. At most one attempt per tenant per minute. Responses carry
@@ -36,7 +36,7 @@ paths:
           description: Invalid or missing signed authentication
         '403':
           description: >-
-            Caller is not the single-tenant admin of this tenant, is technical, or has no
+            Caller is not a Träger admin of this tenant, is technical, or has no
             verified email
         '404':
           description: Tenant does not exist
