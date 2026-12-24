@@ -59,6 +59,24 @@ class PlatformDpiaMasterDataPersistenceIT {
             });
   }
 
+  @Test
+  void resendingStoredSectionTextAsDraft_shouldLeaveItPublished() {
+    var html =
+        "<h2 id=\"a-1\">A &amp; B</h2><p>mail@example.org +49 = \u00a0"
+            + "<a href=\"https://example.org/?a=1&b=2\" target=\"_blank\">link</a></p>"
+            + "<blockquote><p>hint</p></blockquote>";
+    var stored =
+        service
+            .updateMasterData(section(html, DpiaSectionStatus.PUBLISHED))
+            .getSections()
+            .getFirst()
+            .getText();
+
+    var echoed = service.updateMasterData(section(stored, DpiaSectionStatus.DRAFT));
+
+    assertThat(echoed.getSections().getFirst().getStatus()).isEqualTo(DpiaSectionStatus.PUBLISHED);
+  }
+
   private static PlatformDpiaMasterDataDTO section(String text, DpiaSectionStatus status) {
     return new PlatformDpiaMasterDataDTO()
         .addSectionsItem(
