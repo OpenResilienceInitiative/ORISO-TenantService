@@ -11,8 +11,10 @@ import com.vi.tenantservice.api.exception.TenantIdAllocationConflictException;
 import com.vi.tenantservice.api.exception.TenantIdAllocationExhaustedException;
 import com.vi.tenantservice.api.model.TenantEntity;
 import com.vi.tenantservice.api.model.TenantIdReservationEntity;
+import com.vi.tenantservice.api.model.TenantIdReservationStatus;
 import com.vi.tenantservice.api.repository.TenantIdReservationRepository;
 import com.vi.tenantservice.api.repository.TenantRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +27,8 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.bind.annotation.ResponseStatus;
 
 /**
@@ -40,12 +44,17 @@ class TenantIdAllocationServiceTest {
   @Mock private TenantIdReservationRepository reservationRepository;
   @Mock private PlatformTransactionManager transactionManager;
 
+  private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
   private TenantIdAllocationService allocationService;
 
   @BeforeEach
   void setUp() {
     allocationService =
-        new TenantIdAllocationService(tenantRepository, reservationRepository, transactionManager);
+        new TenantIdAllocationService(
+            tenantRepository,
+            reservationRepository,
+            transactionManager,
+            new TenantIdAllocationMetrics(registry));
     when(tenantRepository.findAllIds()).thenReturn(List.of());
     when(reservationRepository.findAllLedgerIds()).thenReturn(List.of());
     when(tenantRepository.existsById(any())).thenReturn(false);
@@ -100,6 +109,9 @@ class TenantIdAllocationServiceTest {
 
     verify(reservationRepository, times(TenantIdAllocationService.MAX_AUTO_ATTEMPTS))
         .saveAndFlush(any(TenantIdReservationEntity.class));
+    assertThat(events("exhausted")).isEqualTo(1);
+    assertThat(events("collision")).isEqualTo(TenantIdAllocationService.MAX_AUTO_ATTEMPTS);
+    assertThat(events("auto_allocated")).isZero();
   }
 
   @Test
@@ -129,5 +141,62 @@ class TenantIdAllocationServiceTest {
 
     assertThat(responseStatus).isNotNull();
     assertThat(responseStatus.value()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+  }
+
+  @Test
+  void metrics_Should_countAutoAllocationsButNotRequestedIds() {
+    allocationService.reserve(null, "admin");
+    allocationService.assignIdForNewTenant(TenantEntity.builder().build(), null);
+    allocationService.reserve(5L, "admin");
+
+    assertThat(events("auto_allocated")).isEqualTo(2);
+    assertThat(events("collision")).isZero();
+  }
+
+  @Test
+  void metrics_Should_countOneCollision_When_requestedIdIsTaken() {
+    when(tenantRepository.existsById(5L)).thenReturn(true);
+
+    assertThatThrownBy(() -> allocationService.reserve(5L, "admin"))
+        .isInstanceOf(TenantIdAllocationConflictException.class);
+
+    assertThat(events("collision")).isEqualTo(1);
+  }
+
+  @Test
+  void metrics_Should_countOnlyReleasesThatFreedAnId() {
+    when(reservationRepository.deleteByTenantIdAndStatus(5L, TenantIdReservationStatus.RESERVED))
+        .thenReturn(1)
+        .thenReturn(0);
+
+    assertThat(allocationService.release(5L)).isTrue();
+    assertThat(allocationService.release(5L)).isFalse();
+
+    assertThat(events("released")).isEqualTo(1);
+  }
+
+  @Test
+  void metrics_Should_countARelease_OnlyWhen_theTransactionCommits() {
+    when(reservationRepository.deleteByTenantIdAndStatus(5L, TenantIdReservationStatus.RESERVED))
+        .thenReturn(1);
+    TransactionSynchronizationManager.initSynchronization();
+    try {
+      allocationService.release(5L);
+      assertThat(events("released")).isZero();
+
+      TransactionSynchronizationManager.getSynchronizations()
+          .forEach(TransactionSynchronization::afterCommit);
+      assertThat(events("released")).isEqualTo(1);
+    } finally {
+      TransactionSynchronizationManager.clearSynchronization();
+    }
+  }
+
+  private double events(String event) {
+    return registry
+        .get("oriso.id.allocation.events")
+        .tags("resource", "tenant", "event", event)
+        .counter()
+        .count();
   }
 }
