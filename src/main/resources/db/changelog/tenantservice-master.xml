@@ -85,4 +85,5 @@
   <include file="db/changelog/changeset/0053_tenant_assignment_proof/0053-changeSet.xml"/>
   <include file="db/changelog/changeset/0053_session_policy_change/0053-changeSet.xml"/>
   <include file="db/changelog/changeset/0054_platform_legal_note/0054-changeSet.xml"/>
+  <include file="db/changelog/changeset/0055_platform_dpia_section_text/0055-changeSet.xml"/>
 </databaseChangeLog>

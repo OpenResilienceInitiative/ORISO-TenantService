@@ -1,0 +1,21 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.4.xsd">
+  <!-- ORISO-TenantService#189: one row per DPIA free-text slot; draft kept apart from published. -->
+  <changeSet author="oriso" id="platformDpiaSectionText">
+    <createTable tableName="platform_dpia_section_text">
+      <column name="section" type="VARCHAR(40)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="published_text" type="LONGTEXT"/>
+      <column name="draft_text" type="LONGTEXT"/>
+      <column name="update_date" type="DATETIME">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+    <rollback>
+      <dropTable tableName="platform_dpia_section_text"/>
+    </rollback>
+  </changeSet>
+</databaseChangeLog>
