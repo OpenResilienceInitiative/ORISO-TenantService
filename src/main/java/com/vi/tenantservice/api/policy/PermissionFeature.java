@@ -102,6 +102,8 @@ public enum PermissionFeature {
   ASKER_BROWSER_AGENCY_COUNSELLING("featureAskerBrowserAgencyCounsellingEnabled", null),
   ASKER_BROWSER_LIVE_CHAT("featureAskerBrowserLiveChatEnabled", null),
   ASKER_BROWSER_SELF_HELP("featureAskerBrowserSelfHelpEnabled", null),
+  // ORISO-Frontend#2798: may a live-chat guest turn the temporary account into a lasting one.
+  LIVE_CHAT_ACCOUNT_CONVERSION("featureLiveChatAccountConversionEnabled", null),
   CONSULTANT_EMAIL_INTERNAL_GROUP("featureConsultantEmailInternalGroupEnabled", null),
   CONSULTANT_BROWSER_INTERNAL_GROUP("featureConsultantBrowserInternalGroupEnabled", null),
   // TS#331 / ADR-029 §6: "Direkteinladung erlauben" per conversation type.
@@ -136,7 +138,9 @@ public enum PermissionFeature {
   public boolean defaultValue() {
     // ADR-041: a live-chat guest uses the generated name unless typing is explicitly enabled.
     // ORISO-Frontend#2491: the team chat is archived at accept unless a policy says otherwise.
+    // ORISO-Frontend#2798: some organisations only want temporary guests, so conversion is opt-in.
     return this != ASKER_EMAIL_LIVE_CHAT
+        && this != LIVE_CHAT_ACCOUNT_CONVERSION
         && this != ASKER_DISPLAY_NAME_LIVE_CHAT
         && this != TEAM_DISCUSSION_AFTER_ACCEPT
         && this != MULTIPLE_SUPERVISORS;

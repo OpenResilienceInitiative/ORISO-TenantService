@@ -994,6 +994,10 @@ public class TenantServiceFacade {
               TenantSettings::getFeatureAgencyLinkLabelEnabled,
               TenantSettings::setFeatureAgencyLinkLabelEnabled),
           new StoredOptOutFlag(
+              Settings::getFeatureLiveChatAccountConversionEnabled,
+              TenantSettings::getFeatureLiveChatAccountConversionEnabled,
+              TenantSettings::setFeatureLiveChatAccountConversionEnabled),
+          new StoredOptOutFlag(
               Settings::getFeatureDirectInviteChatEnabled,
               TenantSettings::getFeatureDirectInviteChatEnabled,
               TenantSettings::setFeatureDirectInviteChatEnabled),
@@ -1414,6 +1418,7 @@ public class TenantServiceFacade {
             com.vi.tenantservice.api.policy.PermissionFeature.ASKER_DISPLAY_NAME_AGENCY_COUNSELLING,
             com.vi.tenantservice.api.policy.PermissionFeature.ASKER_DISPLAY_NAME_LIVE_CHAT,
             com.vi.tenantservice.api.policy.PermissionFeature.ASKER_DISPLAY_NAME_SELF_HELP,
+            com.vi.tenantservice.api.policy.PermissionFeature.LIVE_CHAT_ACCOUNT_CONVERSION,
             com.vi.tenantservice.api.policy.PermissionFeature.ASKER_EMAIL_COLLECTION_SELF_HELP,
             // derived from the selected tenant's case sharing mode (#374)
             com.vi.tenantservice.api.policy.PermissionFeature.CASE_HANDOVER)) {
