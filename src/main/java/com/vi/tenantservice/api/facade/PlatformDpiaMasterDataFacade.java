@@ -44,7 +44,8 @@ public class PlatformDpiaMasterDataFacade {
             .operator(masterData.getOperator())
             .supervisoryAuthority(masterData.getSupervisoryAuthority())
             .document(masterData.getDocument())
-            .keyFigures(masterData.getKeyFigures());
+            .keyFigures(masterData.getKeyFigures())
+            .sections(platformDpiaMasterDataService.getPublishedSections());
     resolveBrandingTenant()
         .ifPresent(
             tenant ->

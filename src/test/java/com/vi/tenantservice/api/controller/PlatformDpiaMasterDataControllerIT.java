@@ -3,6 +3,7 @@ package com.vi.tenantservice.api.controller;
 import static com.vi.tenantservice.api.authorisation.UserRole.TENANT_ADMIN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -44,6 +45,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
@@ -122,6 +124,7 @@ class PlatformDpiaMasterDataControllerIT {
   public void setup() {
     // the singleton survives @Sql re-seeding - reset it so tests are order-independent
     platformDpiaMasterDataRepository.deleteAll();
+    jdbcTemplate.update("DELETE FROM platform_dpia_section_text");
     mockMvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
     when(consultingTypeServiceApiControllerFactory.createControllerApi())
         .thenReturn(consultingTypeControllerApi);
@@ -234,6 +237,135 @@ class PlatformDpiaMasterDataControllerIT {
                     "INSERT INTO platform_dpia_master_data (id, update_date) VALUES (2, CURRENT_TIMESTAMP)"))
         .isInstanceOf(DataIntegrityViolationException.class);
     assertThat(platformDpiaMasterDataRepository.count()).isZero();
+  }
+
+  private ResultActions putAsPlatformAdmin(String body) throws Exception {
+    giveAuthorisationServiceReturnProperAuthoritiesForRole(TENANT_ADMIN);
+    return mockMvc.perform(
+        put(ADMIN_DPIA_RESOURCE)
+            .with(
+                authentication(
+                    new AuthenticationMockBuilder().withUserRole(TENANT_ADMIN.getValue()).build()))
+            .contentType(APPLICATION_JSON)
+            .content(body));
+  }
+
+  private ResultActions getAsPlatformAdmin() throws Exception {
+    return mockMvc.perform(
+        get(ADMIN_DPIA_RESOURCE)
+            .with(
+                authentication(
+                    new AuthenticationMockBuilder()
+                        .withUserRole(TENANT_ADMIN.getValue())
+                        .build())));
+  }
+
+  private static String sections(String key, String text, String status) {
+    return """
+        {"sections": [{"section": "%s", "text": "%s", "status": "%s"}]}
+        """
+        .formatted(key, text, status);
+  }
+
+  @Test
+  void publishedSection_Should_beReturnedToAdminAndPublic() throws Exception {
+    putAsPlatformAdmin(sections("governance", "<p>Board</p>", "PUBLISHED"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.sections[0].section", is("governance")))
+        .andExpect(jsonPath("$.sections[0].status", is("PUBLISHED")));
+
+    getAsPlatformAdmin().andExpect(jsonPath("$.sections[0].text", is("<p>Board</p>")));
+    mockMvc
+        .perform(get(PUBLIC_DPIA_RESOURCE))
+        .andExpect(jsonPath("$.sections[0].section", is("governance")))
+        .andExpect(jsonPath("$.sections[0].text", is("<p>Board</p>")))
+        .andExpect(jsonPath("$.sections[0].status").doesNotExist());
+  }
+
+  @Test
+  void draft_Should_notBePublic_andShouldNotReplaceThePublishedText() throws Exception {
+    putAsPlatformAdmin(sections("governance", "<p>first draft</p>", "DRAFT"))
+        .andExpect(jsonPath("$.sections[0].status", is("DRAFT")));
+    mockMvc.perform(get(PUBLIC_DPIA_RESOURCE)).andExpect(jsonPath("$.sections", hasSize(0)));
+
+    putAsPlatformAdmin(sections("governance", "<p>live</p>", "PUBLISHED"));
+    putAsPlatformAdmin(sections("governance", "<p>next</p>", "DRAFT"))
+        .andExpect(jsonPath("$.sections[0].text", is("<p>next</p>")))
+        .andExpect(jsonPath("$.sections[0].status", is("DRAFT")));
+
+    mockMvc
+        .perform(get(PUBLIC_DPIA_RESOURCE))
+        .andExpect(jsonPath("$.sections[0].text", is("<p>live</p>")));
+
+    // saving the published text as a draft again leaves nothing pending
+    putAsPlatformAdmin(sections("governance", "<p>live</p>", "DRAFT"))
+        .andExpect(jsonPath("$.sections[0].status", is("PUBLISHED")));
+  }
+
+  @Test
+  void publishingBlankText_Should_removeTheSection() throws Exception {
+    putAsPlatformAdmin(sections("annexIndex", "<p>Annex</p>", "PUBLISHED"));
+    putAsPlatformAdmin(sections("annexIndex", "<p></p>", "DRAFT"));
+    mockMvc
+        .perform(get(PUBLIC_DPIA_RESOURCE))
+        .andExpect(jsonPath("$.sections[0].text", is("<p>Annex</p>")));
+
+    putAsPlatformAdmin(sections("annexIndex", "<p></p>", "PUBLISHED"))
+        .andExpect(jsonPath("$.sections", hasSize(0)));
+    mockMvc.perform(get(PUBLIC_DPIA_RESOURCE)).andExpect(jsonPath("$.sections", hasSize(0)));
+  }
+
+  @Test
+  void sectionsAndMasterData_Should_notOverwriteEachOther() throws Exception {
+    saveFullMasterData();
+    putAsPlatformAdmin(sections("escalationChain", "<p>Chain</p>", "PUBLISHED"))
+        .andExpect(jsonPath("$.operator.shortName", is("DCV")))
+        .andExpect(jsonPath("$.keyFigures.tenants.count", is(12)));
+
+    saveFullMasterData();
+    getAsPlatformAdmin()
+        .andExpect(jsonPath("$.operator.shortName", is("DCV")))
+        .andExpect(jsonPath("$.sections[0].text", is("<p>Chain</p>")));
+  }
+
+  @Test
+  void sectionText_Should_beSanitizedButKeepFormatting() throws Exception {
+    putAsPlatformAdmin(
+            sections(
+                "identityCheck",
+                "<h2>Check</h2><script>alert(1)</script><ul><li onclick='x()'><strong>ID</strong>"
+                    + "</li></ul><blockquote><a href='javascript:alert(1)'>bad</a></blockquote>",
+                "PUBLISHED"))
+        .andExpect(status().isOk());
+
+    mockMvc
+        .perform(get(PUBLIC_DPIA_RESOURCE))
+        .andExpect(
+            jsonPath(
+                "$.sections[0].text",
+                is(
+                    "<h2>Check</h2><ul><li><strong>ID</strong></li></ul>"
+                        + "<blockquote>bad</blockquote>")));
+  }
+
+  @Test
+  void unknownSection_Should_beRejected() throws Exception {
+    putAsPlatformAdmin(sections("nope", "<p>x</p>", "PUBLISHED"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void sectionWrite_Should_beForbidden_When_noSuperAdminAuthority() throws Exception {
+    mockMvc
+        .perform(
+            put(ADMIN_DPIA_RESOURCE)
+                .with(
+                    user("not important")
+                        .authorities((GrantedAuthority) () -> AUTHORITY_WITHOUT_PERMISSIONS))
+                .contentType(APPLICATION_JSON)
+                .content(sections("governance", "<p>x</p>", "PUBLISHED")))
+        .andExpect(status().isForbidden());
+    mockMvc.perform(get(PUBLIC_DPIA_RESOURCE)).andExpect(jsonPath("$.sections", hasSize(0)));
   }
 
   @Test
