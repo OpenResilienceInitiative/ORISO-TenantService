@@ -430,6 +430,20 @@ public class EffectivePermissionSettingsApplier {
         .orElse(false);
   }
 
+  /** Resolved policies in the shape {@link #applyPolicies} and the public settings use. */
+  public static Map<String, BooleanPermissionPolicy> toBooleanPolicies(
+      Map<String, com.vi.tenantservice.api.policy.ResolvedPolicyValue<Boolean>> resolved) {
+    return resolved.entrySet().stream()
+        .collect(
+            java.util.stream.Collectors.toUnmodifiableMap(
+                Map.Entry::getKey,
+                entry ->
+                    new BooleanPermissionPolicy(
+                            entry.getValue().value(),
+                            PermissionPolicyMode.valueOf(entry.getValue().mode().name()))
+                        .inherited(entry.getValue().inherited())));
+  }
+
   /**
    * Applies locked policies and resolved tenant-local values. Inherited suggestions are hints: a
    * Träger keeps the values it was created with until it changes them; only a platform lock
