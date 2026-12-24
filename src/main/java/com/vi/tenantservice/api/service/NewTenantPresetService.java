@@ -199,6 +199,9 @@ public class NewTenantPresetService {
               "featureGuestAccountGuestChoosesChatEnabled",
               TenantSettings::setFeatureGuestAccountGuestChoosesChatEnabled),
           Map.entry(
+              "featureLiveChatAccountConversionEnabled",
+              TenantSettings::setFeatureLiveChatAccountConversionEnabled),
+          Map.entry(
               "featureGuestAccountPermanentChatEnabled",
               TenantSettings::setFeatureGuestAccountPermanentChatEnabled),
           Map.entry(

@@ -994,6 +994,10 @@ public class TenantServiceFacade {
               TenantSettings::getFeatureAgencyLinkLabelEnabled,
               TenantSettings::setFeatureAgencyLinkLabelEnabled),
           new StoredOptOutFlag(
+              Settings::getFeatureLiveChatAccountConversionEnabled,
+              TenantSettings::getFeatureLiveChatAccountConversionEnabled,
+              TenantSettings::setFeatureLiveChatAccountConversionEnabled),
+          new StoredOptOutFlag(
               Settings::getFeatureDirectInviteChatEnabled,
               TenantSettings::getFeatureDirectInviteChatEnabled,
               TenantSettings::setFeatureDirectInviteChatEnabled),

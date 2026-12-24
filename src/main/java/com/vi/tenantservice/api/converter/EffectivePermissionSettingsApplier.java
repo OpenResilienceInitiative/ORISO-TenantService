@@ -29,6 +29,7 @@ public class EffectivePermissionSettingsApplier {
           "featureAskerEmailCollectionAgencyCounsellingEnabled",
           "featureDisplayNameEditableAgencyCounsellingEnabled",
           "featureDisplayNameEditableLiveChatEnabled",
+          "featureLiveChatAccountConversionEnabled",
           "featureDisplayNameEditableSelfHelpEnabled",
           "featureAskerEmailCollectionSelfHelpEnabled");
 
@@ -193,6 +194,9 @@ public class EffectivePermissionSettingsApplier {
           Map.entry(
               "featureAskerBrowserLiveChatEnabled",
               Settings::setFeatureAskerBrowserLiveChatEnabled),
+          Map.entry(
+              "featureLiveChatAccountConversionEnabled",
+              Settings::setFeatureLiveChatAccountConversionEnabled),
           Map.entry(
               "featureAskerBrowserSelfHelpEnabled",
               Settings::setFeatureAskerBrowserSelfHelpEnabled),
