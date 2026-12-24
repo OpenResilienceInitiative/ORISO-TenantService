@@ -84,6 +84,27 @@ paths:
         500:
           description: INTERNAL SERVER ERROR - server encountered unexpected condition
 
+  /tenantadmin/consulting-settings/sync:
+    post:
+      tags:
+        - tenant-controller
+      summary: 'Writes the derived isVideoCallAllowed of every Träger into its consulting type [Authorization: Super admin]'
+      operationId: syncConsultingSettings
+      responses:
+        '200':
+          description: The Träger IDs by outcome. Failed ones can be retried by calling again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsultingSettingsSyncResult'
+        '401':
+          description: UNAUTHORIZED - no/invalid role/authorization
+        '403':
+          description: FORBIDDEN - not the platform administrator
+        '500':
+          description: INTERNAL SERVER ERROR - server encountered unexpected condition
+      security:
+        - Bearer: []
   /tenantadmin/search:
     get:
       tags:
@@ -2119,6 +2140,30 @@ paths:
           description: INTERNAL SERVER ERROR - server encountered unexpected condition
 components:
   schemas:
+    ConsultingSettingsSyncResult:
+      type: object
+      properties:
+        updated:
+          type: array
+          items:
+            type: integer
+            format: int64
+        unchanged:
+          type: array
+          items:
+            type: integer
+            format: int64
+        missing:
+          type: array
+          description: Träger without a consulting type; none is created here.
+          items:
+            type: integer
+            format: int64
+        failed:
+          type: array
+          items:
+            type: integer
+            format: int64
     TenantApprovalUpdateDTO:
       type: object
       required: [approved]
@@ -3416,6 +3461,51 @@ components:
           $ref: '#/components/schemas/DpiaDocumentMetadataDTO'
         keyFigures:
           $ref: '#/components/schemas/DpiaKeyFiguresDTO'
+        sections:
+          type: array
+          description: >-
+            Operator free texts of the DPIA. On PUT only the listed sections change; omitting the
+            list keeps every stored text. A PUT that carries sections and none of the master data
+            groups leaves the master data untouched. On GET a pending draft takes precedence over
+            the published text.
+          items:
+            $ref: '#/components/schemas/DpiaSectionTextDTO'
+
+    DpiaSectionKey:
+      type: string
+      description: Free-text slot of the DPIA.
+      enum:
+        - governance
+        - accountability
+        - identityCheck
+        - informationChannels
+        - escalationChain
+        - proportionalityPurpose
+        - proportionalitySuitability
+        - proportionalityNecessity
+        - proportionalityBalance
+        - resultParagraph
+        - annexIndex
+
+    DpiaSectionStatus:
+      type: string
+      description: >-
+        On PUT, PUBLISHED makes the text public and DRAFT (the default) stores it without changing
+        what is public. On GET, DRAFT means there is no published text or an unpublished change.
+      enum: [DRAFT, PUBLISHED]
+
+    DpiaSectionTextDTO:
+      type: object
+      required: [section]
+      properties:
+        section:
+          $ref: '#/components/schemas/DpiaSectionKey'
+        text:
+          type: string
+          maxLength: 100000
+          description: Formatted text (HTML), sanitized on write. Blank clears the section.
+        status:
+          $ref: '#/components/schemas/DpiaSectionStatus'
 
     DpiaOperatorDTO:
       type: object
@@ -3524,6 +3614,11 @@ components:
           $ref: '#/components/schemas/DpiaKeyFiguresDTO'
         branding:
           $ref: '#/components/schemas/DpiaBrandingDTO'
+        sections:
+          type: array
+          description: Published free texts only; drafts are never exposed here.
+          items:
+            $ref: '#/components/schemas/DpiaSectionTextDTO'
 
     DpiaBrandingDTO:
       type: object

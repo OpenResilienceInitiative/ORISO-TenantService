@@ -88,13 +88,22 @@ class OrganisationAdminEditingLockIT {
         .thenReturn(mock(HttpHeaders.class));
     // The Träger's form of address lives in the consulting type: informal today.
     when(consultingTypeService.getConsultingTypesByTenantId((int) TENANT))
-        .thenReturn(new FullConsultingTypeResponseDTO().id(7).languageFormal(false));
+        .thenReturn(
+            new FullConsultingTypeResponseDTO()
+                .id(7)
+                .languageFormal(false)
+                // #380: already in step with this Träger's tiles.
+                .isVideoCallAllowed(true));
     when(consultingTypeService.patchConsultingType(
             org.mockito.Mockito.eq((int) TENANT),
             org.mockito.Mockito.eq(7),
             org.mockito.Mockito.any(),
             org.mockito.Mockito.any()))
-        .thenReturn(new FullConsultingTypeResponseDTO().id(7).languageFormal(true));
+        .thenReturn(
+            new FullConsultingTypeResponseDTO()
+                .id(7)
+                .languageFormal(true)
+                .isVideoCallAllowed(true));
     setEditingAllowedForOrganisationAdmins(true);
     storeAssetsTheSanitiserAccepts();
   }
