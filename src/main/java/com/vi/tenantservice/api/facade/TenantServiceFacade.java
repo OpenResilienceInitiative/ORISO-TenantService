@@ -769,33 +769,49 @@ public class TenantServiceFacade {
       if (tenantId == TECHNICAL_TENANT_ID) {
         continue;
       }
-      try {
-        var current = consultingTypeService.getConsultingTypesByTenantId(Math.toIntExact(tenantId));
-        if (current == null) {
-          result.addMissingItem(tenantId);
-          continue;
-        }
-        var requested =
-            new ConsultingTypePatchDTO()
-                .isVideoCallAllowed(
-                    legacyMasterSwitchResolver
-                        .effective(tenant.getSettings(), tenantId)
-                        .getIsVideoCallAllowed());
-        if (consultingTypePatchDTOConverter.changes(current, requested).isEmpty()) {
-          result.addUnchangedItem(tenantId);
-          continue;
-        }
-        updateExtendedSettingsAsConsultingType(tenantId, current, requested);
-        result.addUpdatedItem(tenantId);
-      } catch (RuntimeException failure) {
-        log.warn(
-            "Consulting settings sync failed for tenant {} ({})",
-            tenantId,
-            failure.getClass().getSimpleName());
-        result.addFailedItem(tenantId);
+      switch (syncCallSwitch(tenant)) {
+        case UPDATED -> result.addUpdatedItem(tenantId);
+        case UNCHANGED -> result.addUnchangedItem(tenantId);
+        case MISSING -> result.addMissingItem(tenantId);
+        case FAILED -> result.addFailedItem(tenantId);
       }
     }
     return result;
+  }
+
+  private enum CallSwitchSync {
+    UPDATED,
+    UNCHANGED,
+    MISSING,
+    FAILED
+  }
+
+  /** Writes one Träger's derived call switch with the caller's token. Never throws. */
+  private CallSwitchSync syncCallSwitch(TenantEntity tenant) {
+    Long tenantId = tenant.getId();
+    try {
+      var current = consultingTypeService.getConsultingTypesByTenantId(Math.toIntExact(tenantId));
+      if (current == null) {
+        return CallSwitchSync.MISSING;
+      }
+      var requested =
+          new ConsultingTypePatchDTO()
+              .isVideoCallAllowed(
+                  legacyMasterSwitchResolver
+                      .effective(tenant.getSettings(), tenantId)
+                      .getIsVideoCallAllowed());
+      if (consultingTypePatchDTOConverter.changes(current, requested).isEmpty()) {
+        return CallSwitchSync.UNCHANGED;
+      }
+      updateExtendedSettingsAsConsultingType(tenantId, current, requested);
+      return CallSwitchSync.UPDATED;
+    } catch (RuntimeException failure) {
+      log.warn(
+          "Consulting settings sync failed for tenant {} ({})",
+          tenantId,
+          failure.getClass().getSimpleName());
+      return CallSwitchSync.FAILED;
+    }
   }
 
   private FullConsultingTypeResponseDTO readAfterUnconfirmedResponse(Long tenantId) {
@@ -1227,9 +1243,8 @@ public class TenantServiceFacade {
     enrichWithConsultingTypeSettings(multilingualTenantDTO, consultingType);
     var settings = multilingualTenantDTO.getSettings();
     deriveLegacySwitches(settings, tenantEntity);
-    if (settings != null && settings.getExtendedSettings() != null) {
-      settings.getExtendedSettings().setIsVideoCallAllowed(settings.getIsVideoCallAllowed());
-    }
+    // extendedSettings stays the consulting type's own values: a drift from the derived switch must
+    // stay visible to the administrator, who can then repair it.
     return multilingualTenantDTO;
   }
 
@@ -1277,7 +1292,13 @@ public class TenantServiceFacade {
 
   public TenantAdminControls updateTenantAdminControls(TenantAdminControls tenantAdminControls) {
     assertSuperAdmin();
-    return tenantAdminControlsService.updateControls(tenantAdminControls);
+    var updated = tenantAdminControlsService.updateControls(tenantAdminControls);
+    // #380: a platform rule can change every Träger's derived call switch, and only now is a
+    // platform administrator's token at hand. The saved controls stand if the sync fails.
+    if (tenantFacadeAuthorisationService.isPlatformAdministrator()) {
+      syncConsultingSettings();
+    }
+    return updated;
   }
 
   public TenantPermissionPolicies getTenantPermissionPolicies(Long tenantId) {
@@ -1312,7 +1333,24 @@ public class TenantServiceFacade {
         request.getInternalGroupChat(),
         request.getCalendar(),
         request.getCaseSharing());
+    syncCallSwitchAfterTileChange(tenantId);
     return getTenantPermissionPolicies(tenantId);
+  }
+
+  /**
+   * #380: ConsultingTypeService refuses this write from a {@code single-tenant-admin}, and
+   * TenantService has no identity of its own. Their change leaves the consulting type as it is; the
+   * admin read shows that value, and a platform administrator's sync repairs it.
+   */
+  private void syncCallSwitchAfterTileChange(Long tenantId) {
+    if (tenantId == TECHNICAL_TENANT_ID) {
+      return;
+    }
+    if (!authorisationService.hasRole(UserRole.TENANT_ADMIN.getValue())) {
+      log.warn("Consulting call switch of tenant {} not synced: caller may not write it", tenantId);
+      return;
+    }
+    tenantService.findTenantById(tenantId).ifPresent(this::syncCallSwitch);
   }
 
   private TenantPermissionPolicies toTenantPermissionPolicies(

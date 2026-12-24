@@ -10,10 +10,12 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -30,6 +32,7 @@ import com.vi.tenantservice.api.service.consultingtype.UserAdminService;
 import com.vi.tenantservice.consultingtypeservice.generated.web.model.FullConsultingTypeResponseDTO;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,6 +62,7 @@ class LegacyMasterSwitchIT {
   private static final String NO_CALLS =
       "{\"featureCallsEnabled\":false,\"featureAnonymousChatEnabled\":false,"
           + "\"featureSelfHelpGroupsEnabled\":false,\"featureInternalGroupChatEnabled\":false,"
+          + "\"featureTeamDiscussionEnabled\":false,\"featureSupervisionEnabled\":false,"
           + "\"featureGroupChatV2Enabled\":true,\"isVideoCallAllowed\":true}";
 
   @Autowired WebApplicationContext context;
@@ -77,6 +81,13 @@ class LegacyMasterSwitchIT {
     platformControlsRepository.deleteAll();
     tenantPolicyRepository.deleteAll();
     mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+  }
+
+  @AfterEach
+  void cleanUp() {
+    // other ITs share this Spring context and database
+    platformControlsRepository.deleteAll();
+    tenantPolicyRepository.deleteAll();
   }
 
   private void store(long tenantId, String settings) {
@@ -134,7 +145,10 @@ class LegacyMasterSwitchIT {
                 token
                     .claim("tenantId", tenantId)
                     .claim("realm_access", Map.of("roles", List.of("tenant-admin"))))
-        .authorities(new SimpleGrantedAuthority("AUTHORIZATION_GET_ALL_TENANTS"));
+        .authorities(
+            new SimpleGrantedAuthority("AUTHORIZATION_GET_ALL_TENANTS"),
+            new SimpleGrantedAuthority("AUTHORIZATION_GET_TENANT"),
+            new SimpleGrantedAuthority("AUTHORIZATION_UPDATE_TENANT"));
   }
 
   @Test
@@ -168,6 +182,82 @@ class LegacyMasterSwitchIT {
                     patch.getIsVideoCallAllowed()
                         && Boolean.TRUE.equals(patch.getLanguageFormal())),
             any());
+  }
+
+  private void consultingTypeSaysCallsAreOff() {
+    when(consultingTypeService.getConsultingTypesByTenantId(1))
+        .thenReturn(
+            new FullConsultingTypeResponseDTO()
+                .id(11)
+                .tenantId(1)
+                .languageFormal(true)
+                .isVideoCallAllowed(false));
+  }
+
+  private void verifyCallsSwitchedOnInTheConsultingType() {
+    verify(consultingTypeService)
+        .patchConsultingType(eq(1), eq(11), argThat(patch -> patch.getIsVideoCallAllowed()), any());
+  }
+
+  @Test
+  void adminReadShowsTheConsultingTypesOwnValueSoDriftStaysVisible() throws Exception {
+    store(1L, LEGACY);
+    consultingTypeSaysCallsAreOff();
+
+    mvc.perform(get("/tenantadmin/1").with(admin(0L)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.extendedSettings.isVideoCallAllowed", is(false)));
+  }
+
+  @Test
+  void aPlatformControlsChangeSyncsTheConsultingTypes() throws Exception {
+    store(1L, LEGACY);
+    consultingTypeSaysCallsAreOff();
+
+    mvc.perform(
+            put("/tenantadmin/controls")
+                .with(admin(0L))
+                .contentType(APPLICATION_JSON)
+                .content("{\"allowedPermissionToggles\":{\"calls\":true}}"))
+        .andExpect(status().isOk());
+
+    verifyCallsSwitchedOnInTheConsultingType();
+  }
+
+  @Test
+  void aTileChangeSyncsThatTraegersConsultingType() throws Exception {
+    store(1L, LEGACY);
+    consultingTypeSaysCallsAreOff();
+
+    savePolicies(admin(0L));
+
+    verifyCallsSwitchedOnInTheConsultingType();
+  }
+
+  @Test
+  void aTileChangeBySingleTenantAdminLeavesTheConsultingTypeAlone() throws Exception {
+    store(1L, LEGACY);
+    consultingTypeSaysCallsAreOff();
+
+    savePolicies(
+        jwt()
+            .jwt(
+                token ->
+                    token
+                        .claim("tenantId", 1L)
+                        .claim("realm_access", Map.of("roles", List.of("single-tenant-admin"))))
+            .authorities(new SimpleGrantedAuthority("AUTHORIZATION_UPDATE_TENANT")));
+
+    verify(consultingTypeService, never()).patchConsultingType(any(), any(), any(), any());
+  }
+
+  private void savePolicies(RequestPostProcessor caller) throws Exception {
+    mvc.perform(
+            put("/tenantadmin/1/permission-policies")
+                .with(caller)
+                .contentType(APPLICATION_JSON)
+                .content("{\"tenantId\":1,\"policies\":{}}"))
+        .andExpect(status().isOk());
   }
 
   @Test
