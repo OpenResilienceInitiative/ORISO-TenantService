@@ -9,7 +9,6 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.web.authentication.logout.LogoutHandler;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
-import org.springframework.web.util.UriComponentsBuilder;
 
 @Component
 @Slf4j
@@ -29,12 +28,14 @@ public class KeycloakLogoutHandler implements LogoutHandler {
 
   private void logoutFromKeycloak(OidcUser user) {
     String endSessionEndpoint = user.getIssuer() + "/protocol/openid-connect/logout";
-    UriComponentsBuilder builder =
-        UriComponentsBuilder.fromUriString(endSessionEndpoint)
-            .queryParam("id_token_hint", user.getIdToken().getTokenValue());
-
+    // The ID token is passed as a URI template variable, never as part of the template:
+    // the RestTemplate is observed, and the template becomes the "uri" metric tag and
+    // span attribute exported to SigNoz.
     ResponseEntity<String> logoutResponse =
-        restTemplate.getForEntity(builder.toUriString(), String.class);
+        restTemplate.getForEntity(
+            endSessionEndpoint + "?id_token_hint={idTokenHint}",
+            String.class,
+            user.getIdToken().getTokenValue());
     if (logoutResponse.getStatusCode().is2xxSuccessful()) {
       log.info("Successfulley logged out from Keycloak");
     } else {
