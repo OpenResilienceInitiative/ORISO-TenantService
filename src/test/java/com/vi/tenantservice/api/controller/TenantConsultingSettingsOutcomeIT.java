@@ -386,7 +386,7 @@ class TenantConsultingSettingsOutcomeIT {
         .andRespond(
             withSuccess(
                 """
-                {"id":2,"tenantId":1,"languageFormal":true,
+                {"id":2,"tenantId":1,"languageFormal":true,"isVideoCallAllowed":true,
                  "welcomeMessage":{"sendWelcomeMessage":false},
                  "notifications":{"teamSessions":{"newMessage":{"allTeamConsultants":true}}}}
                 """,
@@ -581,7 +581,8 @@ class TenantConsultingSettingsOutcomeIT {
   }
 
   private static String consultingTypeResponse(boolean languageFormal) {
-    return "{\"id\":2,\"languageFormal\":" + languageFormal + "}";
+    // #380: CTS always answers with the call switch; this tenant's tiles offer calls.
+    return "{\"id\":2,\"isVideoCallAllowed\":true,\"languageFormal\":" + languageFormal + "}";
   }
 
   private static String tenantUpdate() {

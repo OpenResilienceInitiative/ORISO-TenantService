@@ -8,6 +8,7 @@ import com.vi.tenantservice.api.model.DpiaDocumentMetadataDTO;
 import com.vi.tenantservice.api.model.DpiaKeyFigureDTO;
 import com.vi.tenantservice.api.model.DpiaKeyFiguresDTO;
 import com.vi.tenantservice.api.model.DpiaOperatorDTO;
+import com.vi.tenantservice.api.model.DpiaSectionTextDTO;
 import com.vi.tenantservice.api.model.DpiaSupervisoryAuthorityDTO;
 import com.vi.tenantservice.api.model.PlatformDpiaMasterDataDTO;
 import com.vi.tenantservice.api.model.PublicDpiaMasterDataDTO;
@@ -33,6 +34,7 @@ public class DpiaMasterDataJacksonConfig {
     module.setMixInAnnotation(DpiaKeyFiguresDTO.class, NonNullMixin.class);
     module.setMixInAnnotation(DpiaKeyFigureDTO.class, NonNullMixin.class);
     module.setMixInAnnotation(DpiaBrandingDTO.class, NonNullMixin.class);
+    module.setMixInAnnotation(DpiaSectionTextDTO.class, NonNullMixin.class);
     return module;
   }
 

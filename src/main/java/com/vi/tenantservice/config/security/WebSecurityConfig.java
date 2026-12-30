@@ -91,6 +91,7 @@ public class WebSecurityConfig {
     "/tenant/{tenantId}/internal/system-email-deliveries",
     "/tenant/{tenantId}/smtp-test-deliveries",
     "/tenantadmin",
+    "/tenantadmin/consulting-settings/sync",
     "/tenantadmin/legal-proposal-distributions",
     "/tenantadmin/media",
     "/tenantadmin/tenant-ids/reservations",

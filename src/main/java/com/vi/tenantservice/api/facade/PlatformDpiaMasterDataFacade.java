@@ -45,6 +45,9 @@ public class PlatformDpiaMasterDataFacade {
             .supervisoryAuthority(masterData.getSupervisoryAuthority())
             .document(masterData.getDocument())
             .keyFigures(masterData.getKeyFigures());
+    // Left out until something is published: consumers reject fields they do not know.
+    var sections = platformDpiaMasterDataService.getPublishedSections();
+    publicMasterData.sections(sections.isEmpty() ? null : sections);
     resolveBrandingTenant()
         .ifPresent(
             tenant ->

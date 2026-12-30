@@ -5,8 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.vi.tenantservice.TenantServiceApplication;
 import com.vi.tenantservice.api.model.DpiaOperatorDTO;
+import com.vi.tenantservice.api.model.DpiaSectionKey;
+import com.vi.tenantservice.api.model.DpiaSectionStatus;
+import com.vi.tenantservice.api.model.DpiaSectionTextDTO;
 import com.vi.tenantservice.api.model.PlatformDpiaMasterDataDTO;
 import com.vi.tenantservice.api.repository.PlatformDpiaMasterDataRepository;
+import com.vi.tenantservice.api.repository.PlatformDpiaSectionTextRepository;
 import com.vi.tenantservice.api.service.PlatformDpiaMasterDataService;
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -31,9 +35,55 @@ class PlatformDpiaMasterDataPersistenceIT {
   @Autowired PlatformDpiaMasterDataService service;
   @Autowired PlatformDpiaMasterDataRepository repository;
 
+  @Autowired PlatformDpiaSectionTextRepository sectionRepository;
+
   @BeforeEach
   void clearMasterData() {
     repository.deleteAll();
+    sectionRepository.deleteAll();
+  }
+
+  @Test
+  void draftAndPublishedSectionText_shouldBeStoredSideBySide() {
+    var longText = "<p>" + "x".repeat(70_000) + "</p>";
+    service.updateMasterData(section(longText, DpiaSectionStatus.PUBLISHED));
+    service.updateMasterData(section("<p>next</p>", DpiaSectionStatus.DRAFT));
+
+    assertThat(sectionRepository.findAll())
+        .singleElement()
+        .satisfies(
+            row -> {
+              assertThat(row.getSection()).isEqualTo(DpiaSectionKey.PROPORTIONALITY_SUITABILITY);
+              assertThat(row.getPublishedText()).isEqualTo(longText);
+              assertThat(row.getDraftText()).isEqualTo("<p>next</p>");
+            });
+  }
+
+  @Test
+  void resendingStoredSectionTextAsDraft_shouldLeaveItPublished() {
+    var html =
+        "<h2 id=\"a-1\">A &amp; B</h2><p>mail@example.org +49 = \u00a0"
+            + "<a href=\"https://example.org/?a=1&b=2\" target=\"_blank\">link</a></p>"
+            + "<blockquote><p>hint</p></blockquote>";
+    var stored =
+        service
+            .updateMasterData(section(html, DpiaSectionStatus.PUBLISHED))
+            .getSections()
+            .getFirst()
+            .getText();
+
+    var echoed = service.updateMasterData(section(stored, DpiaSectionStatus.DRAFT));
+
+    assertThat(echoed.getSections().getFirst().getStatus()).isEqualTo(DpiaSectionStatus.PUBLISHED);
+  }
+
+  private static PlatformDpiaMasterDataDTO section(String text, DpiaSectionStatus status) {
+    return new PlatformDpiaMasterDataDTO()
+        .addSectionsItem(
+            new DpiaSectionTextDTO()
+                .section(DpiaSectionKey.PROPORTIONALITY_SUITABILITY)
+                .text(text)
+                .status(status));
   }
 
   @Test

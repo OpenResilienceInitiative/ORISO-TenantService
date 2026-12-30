@@ -11,6 +11,7 @@ import com.vi.tenantservice.api.model.AccountInactivitySettings;
 import com.vi.tenantservice.api.model.AdminTenantDTO;
 import com.vi.tenantservice.api.model.BasicTenantLicensingDTO;
 import com.vi.tenantservice.api.model.ChatRecoverySettings;
+import com.vi.tenantservice.api.model.ConsultingSettingsSyncResult;
 import com.vi.tenantservice.api.model.DpaAdminSignRequestDTO;
 import com.vi.tenantservice.api.model.DpaGateStatusDTO;
 import com.vi.tenantservice.api.model.DpaSignInviteDTO;
@@ -347,6 +348,14 @@ public class TenantController implements TenantApi, TenantadminApi {
     return !CollectionUtils.isEmpty(tenants)
         ? new ResponseEntity<>(tenants, HttpStatus.OK)
         : new ResponseEntity<>(HttpStatus.NO_CONTENT);
+  }
+
+  @Override
+  @PreAuthorize(
+      "hasAuthority('AUTHORIZATION_GET_ALL_TENANTS')"
+          + " and @tenantFacadeAuthorisationService.isPlatformAdministrator()")
+  public ResponseEntity<ConsultingSettingsSyncResult> syncConsultingSettings() {
+    return new ResponseEntity<>(tenantServiceFacade.syncConsultingSettings(), HttpStatus.OK);
   }
 
   @Override

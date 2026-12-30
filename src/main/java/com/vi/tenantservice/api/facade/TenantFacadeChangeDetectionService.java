@@ -91,11 +91,6 @@ public class TenantFacadeChangeDetectionService {
         existingSettingsToCompare.getFeatureAppointmentsEnabled())) {
       resultList.add(TenantSetting.FEATURE_APPOINTMENTS_ENABLED);
     }
-    if (isChanged(
-        inputSettings.getFeatureGroupChatV2Enabled(),
-        existingSettingsToCompare.getFeatureGroupChatV2Enabled())) {
-      resultList.add(TenantSetting.FEATURE_GROUP_CHAT_V2_ENABLED);
-    }
     // #250: a format flag the request leaves out follows featureGroupChatV2Enabled once stored (see
     // TenantSettings#applyDefaults). Compare the effective incoming value - the split flag when the
     // caller sent it, otherwise the incoming group chat flag - against the already-resolved stored
