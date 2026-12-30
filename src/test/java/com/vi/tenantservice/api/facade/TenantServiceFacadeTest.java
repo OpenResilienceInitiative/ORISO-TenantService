@@ -1210,6 +1210,7 @@ class TenantServiceFacadeTest {
     // then (the facade's retry budget is aligned with the allocation service's)
     verify(tenantService, times(TenantIdAllocationService.MAX_AUTO_ATTEMPTS))
         .create(autoEntity, null);
+    verify(tenantIdAllocationService).recordExhausted();
   }
 
   @Test

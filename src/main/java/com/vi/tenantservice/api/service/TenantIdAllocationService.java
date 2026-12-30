@@ -8,6 +8,7 @@ import com.vi.tenantservice.api.model.TenantIdReservationEntity;
 import com.vi.tenantservice.api.model.TenantIdReservationStatus;
 import com.vi.tenantservice.api.repository.TenantIdReservationRepository;
 import com.vi.tenantservice.api.repository.TenantRepository;
+import com.vi.tenantservice.api.service.TenantIdAllocationMetrics.Event;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.HashSet;
@@ -46,16 +47,19 @@ public class TenantIdAllocationService {
   private final TenantRepository tenantRepository;
   private final TenantIdReservationRepository reservationRepository;
   private final TransactionTemplate requiresNewTransaction;
+  private final TenantIdAllocationMetrics metrics;
 
   public TenantIdAllocationService(
       TenantRepository tenantRepository,
       TenantIdReservationRepository reservationRepository,
-      PlatformTransactionManager transactionManager) {
+      PlatformTransactionManager transactionManager,
+      TenantIdAllocationMetrics metrics) {
     this.tenantRepository = tenantRepository;
     this.reservationRepository = reservationRepository;
     this.requiresNewTransaction = new TransactionTemplate(transactionManager);
     this.requiresNewTransaction.setPropagationBehavior(
         TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    this.metrics = metrics;
   }
 
   /** Returns the allocation status of a single tenant ID. */
@@ -115,14 +119,7 @@ public class TenantIdAllocationService {
         throw new TenantIdAllocationConflictException(
             "Tenant ID " + requestedId + " is not assignable");
       }
-      try {
-        return insertReservationInNewTransaction(requestedId, reservedBy);
-      } catch (DataIntegrityViolationException e) {
-        // only a lost duplicate-key race is a conflict; infrastructure failures (connection
-        // loss, lock-wait timeout, ...) must surface as 500 instead of blaming the ID
-        throw new TenantIdAllocationConflictException(
-            "Tenant ID " + requestedId + " is already assigned or reserved", e);
-      }
+      return insertReservationInNewTransaction(requestedId, reservedBy);
     }
     return reserveSmallestFreeId(reservedBy);
   }
@@ -131,8 +128,10 @@ public class TenantIdAllocationService {
     for (int attempt = 1; attempt <= MAX_AUTO_ATTEMPTS; attempt++) {
       long candidate = smallestFreeId();
       try {
-        return insertReservationInNewTransaction(candidate, reservedBy);
-      } catch (DataIntegrityViolationException | TenantIdAllocationConflictException e) {
+        var reservation = insertReservationInNewTransaction(candidate, reservedBy);
+        metrics.record(Event.AUTO_ALLOCATED);
+        return reservation;
+      } catch (TenantIdAllocationConflictException e) {
         log.info(
             "Lost the race for AUTO tenant ID {} (attempt {}/{}), retrying with next candidate",
             candidate,
@@ -140,18 +139,42 @@ public class TenantIdAllocationService {
             MAX_AUTO_ATTEMPTS);
       }
     }
+    recordExhausted();
     throw new TenantIdAllocationExhaustedException(
         "Could not auto-reserve a tenant ID after " + MAX_AUTO_ATTEMPTS + " attempts");
   }
 
   private TenantIdReservationEntity insertReservationInNewTransaction(
       long tenantId, String reservedBy) {
-    return requiresNewTransaction.execute(
-        transactionStatus -> {
-          assertIdIsFree(tenantId);
-          return reservationRepository.saveAndFlush(
-              newLedgerRow(tenantId, TenantIdReservationStatus.RESERVED, reservedBy));
-        });
+    try {
+      return requiresNewTransaction.execute(
+          transactionStatus -> {
+            assertIdIsFree(tenantId);
+            return reservationRepository.saveAndFlush(
+                newLedgerRow(tenantId, TenantIdReservationStatus.RESERVED, reservedBy));
+          });
+    } catch (DataIntegrityViolationException e) {
+      // only a lost duplicate-key race is a conflict; infrastructure failures (connection
+      // loss, lock-wait timeout, ...) must surface as 500 instead of blaming the ID
+      throw collision("Tenant ID " + tenantId + " is already assigned or reserved", e);
+    }
+  }
+
+  /** Also called by the facade, whose create-retry loop has the same budget. */
+  public void recordExhausted() {
+    metrics.record(Event.EXHAUSTED);
+  }
+
+  private TenantIdAllocationConflictException collision(String message, Throwable cause) {
+    metrics.record(Event.COLLISION);
+    return new TenantIdAllocationConflictException(message, cause);
+  }
+
+  private boolean recordRelease(boolean released) {
+    if (released) {
+      metrics.recordAfterCommit(Event.RELEASED);
+    }
+    return released;
   }
 
   /**
@@ -160,9 +183,10 @@ public class TenantIdAllocationService {
    */
   @Transactional
   public boolean release(long tenantId) {
-    return reservationRepository.deleteByTenantIdAndStatus(
-            tenantId, TenantIdReservationStatus.RESERVED)
-        > 0;
+    return recordRelease(
+        reservationRepository.deleteByTenantIdAndStatus(
+                tenantId, TenantIdReservationStatus.RESERVED)
+            > 0);
   }
 
   @Transactional
@@ -177,9 +201,9 @@ public class TenantIdAllocationService {
   /** Deletes only the open reservation matching the proof. A retry can find no matching row. */
   @Transactional
   public boolean releaseMatchingReservation(long tenantId, String token) {
-    return reservationRepository.deleteWithProof(
-            tenantId, TenantIdReservationStatus.RESERVED, token)
-        > 0;
+    return recordRelease(
+        reservationRepository.deleteWithProof(tenantId, TenantIdReservationStatus.RESERVED, token)
+            > 0);
   }
 
   @Transactional(readOnly = true)
@@ -212,6 +236,7 @@ public class TenantIdAllocationService {
       long candidate = smallestFreeId();
       insertAssignedLedgerRow(candidate);
       entity.setId(candidate);
+      metrics.recordAfterCommit(Event.AUTO_ALLOCATED);
       return;
     }
 
@@ -227,8 +252,7 @@ public class TenantIdAllocationService {
     }
     requireNoReservationProof(reservationToken);
     if (tenantRepository.existsById(requestedId)) {
-      throw new TenantIdAllocationConflictException(
-          "Tenant ID " + requestedId + " is already assigned");
+      throw collision("Tenant ID " + requestedId + " is already assigned", null);
     }
     insertAssignedLedgerRow(requestedId);
   }
@@ -246,8 +270,7 @@ public class TenantIdAllocationService {
     if (reservationToken == null
         || reservationToken.isBlank()
         || !reservationToken.equals(row.getToken())) {
-      throw new TenantIdAllocationConflictException(
-          "Tenant ID " + requestedId + " is reserved by an open invite");
+      throw collision("Tenant ID " + requestedId + " is reserved by an open invite", null);
     }
     int consumed =
         reservationRepository.consumeReservation(
@@ -257,8 +280,9 @@ public class TenantIdAllocationService {
             TenantIdReservationStatus.ASSIGNED,
             LocalDateTime.now(ZoneOffset.UTC));
     if (consumed != 1) {
-      throw new TenantIdAllocationConflictException(
-          "Tenant ID " + requestedId + " is already assigned or reserved with a different token");
+      throw collision(
+          "Tenant ID " + requestedId + " is already assigned or reserved with a different token",
+          null);
     }
   }
 
@@ -296,7 +320,10 @@ public class TenantIdAllocationService {
         return;
       }
     }
-    reservationRepository.deleteByTenantIdAndStatus(tenantId, TenantIdReservationStatus.ASSIGNED);
+    recordRelease(
+        reservationRepository.deleteByTenantIdAndStatus(
+                tenantId, TenantIdReservationStatus.ASSIGNED)
+            > 0);
   }
 
   private void insertAssignedLedgerRow(long tenantId) {
@@ -304,15 +331,13 @@ public class TenantIdAllocationService {
       reservationRepository.saveAndFlush(
           newLedgerRow(tenantId, TenantIdReservationStatus.ASSIGNED, null));
     } catch (DataIntegrityViolationException e) {
-      throw new TenantIdAllocationConflictException(
-          "Tenant ID " + tenantId + " is already assigned or reserved", e);
+      throw collision("Tenant ID " + tenantId + " is already assigned or reserved", e);
     }
   }
 
   private void assertIdIsFree(long tenantId) {
     if (reservationRepository.existsById(tenantId) || tenantRepository.existsById(tenantId)) {
-      throw new TenantIdAllocationConflictException(
-          "Tenant ID " + tenantId + " is already assigned or reserved");
+      throw collision("Tenant ID " + tenantId + " is already assigned or reserved", null);
     }
   }
 
