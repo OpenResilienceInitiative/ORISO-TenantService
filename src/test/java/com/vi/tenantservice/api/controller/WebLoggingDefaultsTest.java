@@ -13,9 +13,11 @@ import com.vi.tenantservice.api.config.RestTemplateConfig;
 import com.vi.tenantservice.api.exception.TenantBadRequestException;
 import com.vi.tenantservice.api.model.ConsultingTypePatchDTO;
 import com.vi.tenantservice.api.model.WelcomeMessageDTO;
+import io.micrometer.observation.ObservationRegistry;
 import java.io.IOException;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.PropertiesLoaderUtils;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -30,7 +32,10 @@ class WebLoggingDefaultsTest {
     var config = PropertiesLoaderUtils.loadProperties(new ClassPathResource(profile));
     var level = Level.toLevel(config.getProperty("logging.level.org.springframework.web"), null);
     assertThat(level).as(profile).isNotNull();
-    var client = new RestTemplateConfig().restTemplate();
+    var client =
+        new RestTemplateConfig()
+            .restTemplate(
+                new StaticListableBeanFactory().getBeanProvider(ObservationRegistry.class));
     var server = MockRestServiceServer.bindTo(client).build();
     var url = "http://catalogue.fixture.invalid/consultingtypes/7";
     server.expect(requestTo(url)).andRespond(withSuccess());
