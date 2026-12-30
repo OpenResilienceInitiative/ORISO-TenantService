@@ -136,6 +136,8 @@ public class TenantConverter {
             settings.getFeatureAskerBrowserAgencyCounsellingEnabled())
         .featureAskerBrowserLiveChatEnabled(settings.getFeatureAskerBrowserLiveChatEnabled())
         .featureAskerBrowserSelfHelpEnabled(settings.getFeatureAskerBrowserSelfHelpEnabled())
+        .featureLiveChatAccountConversionEnabled(
+            settings.getFeatureLiveChatAccountConversionEnabled())
         .featureConsultantEmailInternalGroupEnabled(
             settings.getFeatureConsultantEmailInternalGroupEnabled())
         .featureConsultantBrowserInternalGroupEnabled(
@@ -581,6 +583,8 @@ public class TenantConverter {
             tenantSettings.getFeatureAskerBrowserAgencyCounsellingEnabled())
         .featureAskerBrowserLiveChatEnabled(tenantSettings.getFeatureAskerBrowserLiveChatEnabled())
         .featureAskerBrowserSelfHelpEnabled(tenantSettings.getFeatureAskerBrowserSelfHelpEnabled())
+        .featureLiveChatAccountConversionEnabled(
+            tenantSettings.getFeatureLiveChatAccountConversionEnabled())
         .featureConsultantEmailInternalGroupEnabled(
             tenantSettings.getFeatureConsultantEmailInternalGroupEnabled())
         .featureConsultantBrowserInternalGroupEnabled(

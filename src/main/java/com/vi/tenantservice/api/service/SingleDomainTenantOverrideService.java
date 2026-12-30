@@ -59,6 +59,8 @@ public class SingleDomainTenantOverrideService {
         actualSettings.getFeatureDisplayNameEditableAgencyCounsellingEnabled());
     mainSettings.setFeatureDisplayNameEditableLiveChatEnabled(
         actualSettings.getFeatureDisplayNameEditableLiveChatEnabled());
+    mainSettings.setFeatureLiveChatAccountConversionEnabled(
+        actualSettings.getFeatureLiveChatAccountConversionEnabled());
     mainSettings.setFeatureDisplayNameEditableSelfHelpEnabled(
         actualSettings.getFeatureDisplayNameEditableSelfHelpEnabled());
     mainSettings.setFeatureAskerEmailCollectionSelfHelpEnabled(

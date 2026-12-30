@@ -69,6 +69,7 @@ public class TenantPermissionPolicyService {
           "featureAskerEmailCollectionSelfHelpEnabled",
           "featureDisplayNameEditableAgencyCounsellingEnabled",
           "featureDisplayNameEditableLiveChatEnabled",
+          "featureLiveChatAccountConversionEnabled",
           "featureDisplayNameEditableSelfHelpEnabled");
 
   /**

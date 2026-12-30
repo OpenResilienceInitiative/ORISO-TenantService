@@ -93,6 +93,8 @@ public class TenantSettings {
   Boolean featureAskerBrowserAgencyCounsellingEnabled;
   Boolean featureAskerBrowserLiveChatEnabled;
   Boolean featureAskerBrowserSelfHelpEnabled;
+  // ORISO-Frontend#2798: live-chat guests may keep their account, opt-in.
+  Boolean featureLiveChatAccountConversionEnabled;
   // FE#1725 story 40: counsellor channels for internal group chats, opt-out.
   Boolean featureConsultantEmailInternalGroupEnabled;
   Boolean featureConsultantBrowserInternalGroupEnabled;
@@ -226,6 +228,7 @@ public class TenantSettings {
               Map.entry("featureAskerBrowserAgencyCounsellingEnabled", true),
               Map.entry("featureAskerBrowserLiveChatEnabled", true),
               Map.entry("featureAskerBrowserSelfHelpEnabled", true),
+              Map.entry("featureLiveChatAccountConversionEnabled", false),
               Map.entry("featureConsultantEmailInternalGroupEnabled", true),
               Map.entry("featureConsultantBrowserInternalGroupEnabled", true),
               Map.entry("featureDirectInviteChatEnabled", true),
@@ -479,6 +482,10 @@ public class TenantSettings {
     if (featureAskerBrowserLiveChatEnabled == null) {
       featureAskerBrowserLiveChatEnabled =
           BOOLEAN_FIELD_DEFAULTS.get("featureAskerBrowserLiveChatEnabled");
+    }
+    if (featureLiveChatAccountConversionEnabled == null) {
+      featureLiveChatAccountConversionEnabled =
+          BOOLEAN_FIELD_DEFAULTS.get("featureLiveChatAccountConversionEnabled");
     }
     if (featureAskerBrowserSelfHelpEnabled == null) {
       featureAskerBrowserSelfHelpEnabled =
