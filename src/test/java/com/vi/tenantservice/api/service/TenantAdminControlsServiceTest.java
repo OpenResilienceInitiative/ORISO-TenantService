@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -31,6 +32,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -247,6 +250,90 @@ class TenantAdminControlsServiceTest {
     verify(tenantConverter).toTenantAdminControls(captor.capture());
     assertThat(captor.getValue().getPermissionPolicies().get("featureCallsEnabled"))
         .isEqualTo(new PolicyValue<>(false, PermissionPolicyMode.ENFORCED));
+  }
+
+  /** What the platform serves for the AI image check of one chat type (ORISO-Frontend#2976). */
+  private PolicyValue<Boolean> servedAiImageCheck(String controlsJson) {
+    givenStoredControlsJson(controlsJson);
+
+    tenantAdminControlsService.getControls();
+
+    ArgumentCaptor<TenantAdminControlsSettings> captor =
+        ArgumentCaptor.forClass(TenantAdminControlsSettings.class);
+    verify(tenantConverter).toTenantAdminControls(captor.capture());
+    return captor.getValue().getPermissionPolicies().get("featureMediaAiScanOneOnOneChatsEnabled");
+  }
+
+  @Test
+  void getControls_Should_serveTheAiImageCheckAsOff_When_theOldDefaultWasOnlyEchoedBack() {
+    // The Admin panel PUTs the whole map on every click, so the former default "on" is stored.
+    assertThat(
+            servedAiImageCheck(
+                "{\"explicitPermissionPolicyKeys\":[\"featureVideoCallsEnabled\"],"
+                    + "\"permissionPolicies\":{\"featureMediaAiScanOneOnOneChatsEnabled\":"
+                    + "{\"value\":true,\"mode\":\"SUGGESTED\"}}}"))
+        .isEqualTo(new PolicyValue<>(false, PermissionPolicyMode.SUGGESTED));
+  }
+
+  @Test
+  void getControls_Should_keepTheAiImageCheckOn_When_thePlatformAdminSwitchedItOn() {
+    assertThat(
+            servedAiImageCheck(
+                "{\"explicitPermissionPolicyKeys\":[\"featureMediaAiScanOneOnOneChatsEnabled\"],"
+                    + "\"permissionPolicies\":{\"featureMediaAiScanOneOnOneChatsEnabled\":"
+                    + "{\"value\":true,\"mode\":\"SUGGESTED\"}}}"))
+        .isEqualTo(new PolicyValue<>(true, PermissionPolicyMode.SUGGESTED));
+  }
+
+  @Test
+  void getControls_Should_serveTheAiImageCheckAsOff_When_anOldPageStoredTheFamilyAsExplicit() {
+    assertThat(
+            servedAiImageCheck(
+                "{\"explicitPermissionPolicyKeys\":[\"featureMediaAiScanEnabled\","
+                    + "\"featureMediaAiScanOneOnOneChatsEnabled\"],"
+                    + "\"permissionPolicies\":{\"featureMediaAiScanEnabled\":"
+                    + "{\"value\":true,\"mode\":\"SUGGESTED\"},"
+                    + "\"featureMediaAiScanOneOnOneChatsEnabled\":"
+                    + "{\"value\":true,\"mode\":\"SUGGESTED\"}}}"))
+        .isEqualTo(new PolicyValue<>(false, PermissionPolicyMode.SUGGESTED));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "\"enforcedPermissionToggles\":{\"mediaAiScanOneOnOneChats\":true}",
+        "\"allowedPermissionToggles\":{\"mediaAiScanOneOnOneChats\":false}"
+      })
+  void getControls_Should_notRefillAnUndecidedAiImageCheckFromTheLegacyToggles(String toggles) {
+    String on = ":{\"value\":true,\"mode\":\"SUGGESTED\"}";
+    String oneOnOne = "\"featureMediaAiScanOneOnOneChatsEnabled\"" + on;
+    var off = new PolicyValue<>(false, PermissionPolicyMode.SUGGESTED);
+
+    // the whole family from an old page, marked explicit
+    assertThat(
+            servedAiImageCheck(
+                "{\"explicitPermissionPolicyKeys\":[\"featureMediaAiScanEnabled\","
+                    + "\"featureMediaAiScanOneOnOneChatsEnabled\"],"
+                    + toggles
+                    + ",\"permissionPolicies\":{\"featureMediaAiScanEnabled\""
+                    + on
+                    + ","
+                    + oneOnOne
+                    + "}}"))
+        .isEqualTo(off);
+    clearInvocations(tenantConverter);
+    // a single echo that nobody marked
+    assertThat(servedAiImageCheck("{" + toggles + ",\"permissionPolicies\":{" + oneOnOne + "}}"))
+        .isEqualTo(off);
+  }
+
+  @Test
+  void getControls_Should_keepARequiredAiImageCheck_When_theRowPredatesTheExplicitMarker() {
+    assertThat(
+            servedAiImageCheck(
+                "{\"permissionPolicies\":{\"featureMediaAiScanOneOnOneChatsEnabled\":"
+                    + "{\"value\":true,\"mode\":\"ENFORCED\"}}}"))
+        .isEqualTo(new PolicyValue<>(true, PermissionPolicyMode.ENFORCED));
   }
 
   @Test

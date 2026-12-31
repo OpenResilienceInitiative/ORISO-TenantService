@@ -98,6 +98,10 @@ public class TenantAdminControlsService {
         existingEntity
             .map(entity -> parseControlsSettings(entity.getControls()))
             .orElseGet(this::createDefaultControlsSettings);
+    // before the explicit keys are computed: a page opened before the default changed sends the old
+    // "on" for the AI image check, and that is no decision
+    resetUndecidedMediaAiScanFamily(controlsSettings);
+    keepMediaAiScanChatTypesFromStaleSave(existingSettings, controlsSettings);
     if (existingSettings != null) {
       controlsSettings.setExplicitPermissionPolicyKeys(
           explicitPolicyKeys(existingSettings, controlsSettings.getPermissionPolicies()));
@@ -584,11 +588,113 @@ public class TenantAdminControlsService {
       settings.setUnreadablePermissionPolicies(
           LenientPolicyValueMapDeserializer.unreadableEntries(
               STORED_TREE_READER.readTree(controlsJson).get("permissionPolicies")));
+      resetUndecidedMediaAiScanFamily(settings);
+      resetEchoedMediaAiScanDefaults(settings);
       hydrateCanonicalPolicies(settings);
       return settings;
     } catch (JsonProcessingException exception) {
       throw new RuntimeJsonMappingException(exception.getMessage());
     }
+  }
+
+  private static final PolicyValue<Boolean> FORMER_MEDIA_AI_SCAN_DEFAULT =
+      new PolicyValue<>(true, com.vi.tenantservice.api.policy.PermissionPolicyMode.SUGGESTED);
+
+  /**
+   * What an undecided entry becomes. It is replaced, never removed: a missing entry is refilled
+   * from the legacy toggles, which could make the check mandatory or lock it off.
+   */
+  private static final PolicyValue<Boolean> UNDECIDED_MEDIA_AI_SCAN =
+      new PolicyValue<>(false, com.vi.tenantservice.api.policy.PermissionPolicyMode.SUGGESTED);
+
+  /**
+   * The rule of migration 0055 for the platform row. The Admin panel has no control for the family
+   * switch, so "on, suggested" there proves that the whole map carries the former default. Then
+   * every "on, suggested" of the family becomes "off, suggested", also where it is marked explicit:
+   * a page opened before the default changed saves exactly that. Never reset only the family
+   * switch, or the chat types would read as chosen. Off and required (ENFORCED) values stay.
+   */
+  private static void resetUndecidedMediaAiScanFamily(TenantAdminControlsSettings settings) {
+    Map<String, PolicyValue<Boolean>> policies = settings.getPermissionPolicies();
+    if (policies == null
+        || !FORMER_MEDIA_AI_SCAN_DEFAULT.equals(
+            policies.get(PermissionFeature.MEDIA_AI_SCAN.apiKey()))) {
+      return;
+    }
+    var chosen = new LinkedHashMap<>(policies);
+    Set<String> explicitKeys =
+        settings.getExplicitPermissionPolicyKeys() == null
+            ? null
+            : new LinkedHashSet<>(settings.getExplicitPermissionPolicyKeys());
+    for (PermissionFeature feature : PermissionFeature.values()) {
+      if (feature.isMediaAiScan()
+          && chosen.replace(feature.apiKey(), FORMER_MEDIA_AI_SCAN_DEFAULT, UNDECIDED_MEDIA_AI_SCAN)
+          && explicitKeys != null) {
+        explicitKeys.remove(feature.apiKey());
+      }
+    }
+    settings.setPermissionPolicies(chosen);
+    settings.setExplicitPermissionPolicyKeys(explicitKeys);
+  }
+
+  /**
+   * The same stale page where the family switch is off or missing: it sends the chat types with the
+   * former default "on, suggested" although the server serves them as off. The Admin panel saves
+   * one switch per click, so a save that turns on more than one chat type at once is such an echo:
+   * those keep the value the server has. One newly switched on chat type is a decision. The
+   * trade-off: a client that switches on several chat types on purpose must save them one by one.
+   */
+  private static void keepMediaAiScanChatTypesFromStaleSave(
+      TenantAdminControlsSettings existing, TenantAdminControlsSettings requested) {
+    Map<String, PolicyValue<Boolean>> policies = requested.getPermissionPolicies();
+    if (policies == null) {
+      return;
+    }
+    Map<String, PolicyValue<Boolean>> served =
+        existing == null || existing.getPermissionPolicies() == null
+            ? Map.of()
+            : existing.getPermissionPolicies();
+    Map<String, PolicyValue<Boolean>> kept = new LinkedHashMap<>();
+    for (PermissionFeature feature : PermissionFeature.values()) {
+      String key = feature.apiKey();
+      PolicyValue<Boolean> current = served.getOrDefault(key, UNDECIDED_MEDIA_AI_SCAN);
+      if (feature.isMediaAiScan()
+          && feature != PermissionFeature.MEDIA_AI_SCAN
+          && FORMER_MEDIA_AI_SCAN_DEFAULT.equals(policies.get(key))
+          && !Boolean.TRUE.equals(current.value())) {
+        kept.put(key, current);
+      }
+    }
+    if (kept.size() > 1) {
+      var chosen = new LinkedHashMap<>(policies);
+      chosen.putAll(kept);
+      requested.setPermissionPolicies(chosen);
+    }
+  }
+
+  /**
+   * The AI image check used to default to on, and the Admin panel PUTs the whole policy map on
+   * every click. So any platform save stored "on, suggested" for the check without anybody choosing
+   * it. Such an entry is read as "off, suggested". An entry the platform admin really changed is
+   * marked in {@code explicitPermissionPolicyKeys} and stays, and so does a requirement (ENFORCED),
+   * which was never a default (ORISO-Frontend#2976, ADR-019).
+   */
+  private static void resetEchoedMediaAiScanDefaults(TenantAdminControlsSettings settings) {
+    Map<String, PolicyValue<Boolean>> stored = settings.getPermissionPolicies();
+    if (stored == null) {
+      return;
+    }
+    Set<String> explicitKeys =
+        settings.getExplicitPermissionPolicyKeys() == null
+            ? Set.of()
+            : settings.getExplicitPermissionPolicyKeys();
+    var chosen = new LinkedHashMap<>(stored);
+    for (PermissionFeature feature : PermissionFeature.values()) {
+      if (feature.isMediaAiScan() && !explicitKeys.contains(feature.apiKey())) {
+        chosen.replace(feature.apiKey(), FORMER_MEDIA_AI_SCAN_DEFAULT, UNDECIDED_MEDIA_AI_SCAN);
+      }
+    }
+    settings.setPermissionPolicies(chosen);
   }
 
   private static final String SESSION_POLICY_KEY = "sessionPolicySettings";

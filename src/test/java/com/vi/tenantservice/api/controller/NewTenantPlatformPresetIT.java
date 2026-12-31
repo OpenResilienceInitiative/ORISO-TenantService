@@ -28,10 +28,14 @@ import com.vi.tenantservice.api.tenant.SubdomainExtractor;
 import com.vi.tenantservice.api.tenant.TenantResolverService;
 import com.vi.tenantservice.api.util.MultilingualTenantTestDataBuilder;
 import com.vi.tenantservice.config.security.AuthorisationService;
+import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -343,17 +347,16 @@ class NewTenantPlatformPresetIT {
 
   @Test
   void newTenant_should_followExplicitPlatformPolicyOn_forAMediaFeature() throws Exception {
-    // the platform admin switches AI scan off and on again, as the Admin panel does per click
+    // the switch of one chat type, as the Admin panel sends it per click
     savePlatformPolicies(
-        "{\"featureMediaAiScanEnabled\":{\"value\":false,\"mode\":\"SUGGESTED\"}}");
-    savePlatformPolicies("{\"featureMediaAiScanEnabled\":{\"value\":true,\"mode\":\"SUGGESTED\"}}");
+        "{\"featureMediaAiScanGroupChatsEnabled\":{\"value\":true,\"mode\":\"SUGGESTED\"}}");
 
     String newTenant = createTenant("aiscanon");
 
     mvc.perform(get(newTenant))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.settings.featureMediaAiScanEnabled", is(true)))
-        .andExpect(jsonPath("$.settings.featureMediaAiScanGroupChatsEnabled", is(false)));
+        .andExpect(jsonPath("$.settings.featureMediaAiScanEnabled", is(false)))
+        .andExpect(jsonPath("$.settings.featureMediaAiScanGroupChatsEnabled", is(true)));
   }
 
   @Test
@@ -390,12 +393,13 @@ class NewTenantPlatformPresetIT {
   void newTenant_should_notTreatThePolicyMapEchoedBackByTheAdminPanel_asExplicit()
       throws Exception {
     // The Admin panel PUTs the whole map it received from GET, including entries the platform
-    // derived from the legacy toggles (AI scan shows up as "on, suggested" there). Only what the
+    // derived from the legacy toggles (inline display shows up as "on, suggested" there and AI
+    // scan as "off, suggested"). Only what the
     // platform admin actually changed counts as the preset.
     String controls =
         mvc.perform(get(PLATFORM_CONTROLS).with(authentication(platformAdmin())))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.permissionPolicies.featureMediaAiScanEnabled.value", is(true)))
+            .andExpect(jsonPath("$.permissionPolicies.featureMediaAiScanEnabled.value", is(false)))
             .andReturn()
             .getResponse()
             .getContentAsString();
@@ -412,6 +416,112 @@ class NewTenantPlatformPresetIT {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.settings.featureMediaAiScanEnabled", is(false)))
         .andExpect(jsonPath("$.settings.featureGroupChatV2Enabled", is(true)));
+  }
+
+  @Test
+  void aiImageCheck_should_stayOffAndSwitchable_afterASaveFromAPageOpenedBeforeTheDefaultChanged()
+      throws Exception {
+    List<String> family =
+        List.of(
+            "featureMediaAiScanEnabled",
+            "featureMediaAiScanAnonymousChatsEnabled",
+            "featureMediaAiScanOneOnOneChatsEnabled",
+            "featureMediaAiScanGroupChatsEnabled",
+            "featureMediaAiScanSupervisionChatsEnabled",
+            "featureMediaAiScanTeamDiscussionsEnabled");
+    // The old page still holds "on, suggested" for the whole family and PUTs its whole map.
+    String oldPage =
+        family.stream()
+            .map(key -> "\"" + key + "\":{\"value\":true,\"mode\":\"SUGGESTED\"}")
+            .collect(Collectors.joining(","));
+    savePlatformPolicies("{" + oldPage + "}");
+
+    for (String key : family) {
+      mvc.perform(get(PLATFORM_CONTROLS).with(authentication(platformAdmin())))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.permissionPolicies." + key + ".value", is(false)));
+    }
+
+    // The reloaded page switches one chat type on: that is a decision and sticks.
+    savePlatformPolicies(
+        "{\"featureMediaAiScanEnabled\":{\"value\":false,\"mode\":\"SUGGESTED\"},"
+            + "\"featureMediaAiScanGroupChatsEnabled\":{\"value\":true,\"mode\":\"SUGGESTED\"}}");
+    String newTenant = createTenant("aiscanoldpage");
+
+    mvc.perform(get(newTenant))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.featureMediaAiScanEnabled", is(false)))
+        .andExpect(jsonPath("$.settings.featureMediaAiScanOneOnOneChatsEnabled", is(false)))
+        .andExpect(jsonPath("$.settings.featureMediaAiScanGroupChatsEnabled", is(true)));
+  }
+
+  private static final List<String> AI_IMAGE_CHECK_CHAT_TYPES =
+      List.of(
+          "featureMediaAiScanAnonymousChatsEnabled",
+          "featureMediaAiScanOneOnOneChatsEnabled",
+          "featureMediaAiScanGroupChatsEnabled",
+          "featureMediaAiScanSupervisionChatsEnabled",
+          "featureMediaAiScanTeamDiscussionsEnabled");
+
+  /** Saves the whole AI image check as the Admin panel does, with the given chat types on. */
+  private void saveAiImageCheck(String familySwitch, List<String> chatTypesOn) throws Exception {
+    savePlatformPolicies(
+        AI_IMAGE_CHECK_CHAT_TYPES.stream()
+            .map(
+                key ->
+                    "\"%s\":{\"value\":%s,\"mode\":\"SUGGESTED\"}"
+                        .formatted(key, chatTypesOn.contains(key)))
+            .collect(Collectors.joining(",", "{" + familySwitch, "}")));
+  }
+
+  /** Reloads the platform page and creates a Träger: exactly these chat types may be on. */
+  private void assertAiImageCheckOnOnlyFor(List<String> chatTypesOn, String subdomain)
+      throws Exception {
+    String newTenant = createTenant(subdomain);
+    for (String key : AI_IMAGE_CHECK_CHAT_TYPES) {
+      boolean on = chatTypesOn.contains(key);
+      mvc.perform(get(PLATFORM_CONTROLS).with(authentication(platformAdmin())))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.permissionPolicies." + key + ".value", is(on)));
+      mvc.perform(get(newTenant))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.settings." + key, is(on)));
+    }
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "aistaleoff | '\"featureMediaAiScanEnabled\":{\"value\":false,\"mode\":\"SUGGESTED\"},'",
+        "aistaleforbidden | '\"featureMediaAiScanEnabled\":{\"value\":false,\"mode\":\"ENFORCED\"},'",
+        "aistalemissing | ''"
+      })
+  void aiImageCheck_should_stayOff_afterAStaleSaveWithTheFamilySwitchOff(
+      String subdomain, String familySwitch) throws Exception {
+    saveAiImageCheck(familySwitch, AI_IMAGE_CHECK_CHAT_TYPES);
+
+    assertAiImageCheckOnOnlyFor(List.of(), subdomain);
+  }
+
+  @Test
+  void aiImageCheck_should_keepOnlyTheChosenChatType_whenAStaleSaveFollows() throws Exception {
+    List<String> chosen = List.of("featureMediaAiScanGroupChatsEnabled");
+    saveAiImageCheck("", chosen);
+    assertAiImageCheckOnOnlyFor(chosen, "aisinglechoice");
+
+    saveAiImageCheck("", AI_IMAGE_CHECK_CHAT_TYPES);
+    assertAiImageCheckOnOnlyFor(chosen, "aisinglethenstale");
+  }
+
+  @Test
+  void aiImageCheck_should_beOnForAllChatTypes_whenEachWasSwitchedOnByItsOwnSave()
+      throws Exception {
+    for (int count = 1; count <= AI_IMAGE_CHECK_CHAT_TYPES.size(); count++) {
+      saveAiImageCheck("", AI_IMAGE_CHECK_CHAT_TYPES.subList(0, count));
+    }
+
+    assertAiImageCheckOnOnlyFor(AI_IMAGE_CHECK_CHAT_TYPES, "aiallchosen");
   }
 
   @Test

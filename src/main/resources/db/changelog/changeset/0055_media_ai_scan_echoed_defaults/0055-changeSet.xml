@@ -1,0 +1,24 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.4.xsd">
+  <!--
+    ORISO-Frontend#2976, ADR-019: the AI image check is off until an admin decides otherwise.
+
+    Until 3 November 2026 the Admin panel saved the whole policy map of a Traeger on every click
+    (ORISO-Admin 52662234), and the check defaulted to on. Such a Traeger has "on, suggested"
+    stored for it although nobody chose that.
+
+    How such a row is recognised: it also carries the family switch featureMediaAiScanEnabled as
+    on. The Admin panel offers no control for that switch, so it can only come from an echo. A
+    Traeger row with only single chat types on is a choice and stays. So do "off" and requirements
+    (ENFORCED). A choice made on an echoed row cannot be told apart and is reset too; no client
+    has acted on these values so far.
+
+    Runs once. No rollback of the data: the old values were never a decision.
+  -->
+  <changeSet author="oriso" id="resetEchoedMediaAiScanDefaults">
+    <sqlFile path="db/changelog/changeset/0055_media_ai_scan_echoed_defaults/resetEchoedMediaAiScanDefaults.sql" stripComments="true"/>
+    <rollback/>
+  </changeSet>
+</databaseChangeLog>

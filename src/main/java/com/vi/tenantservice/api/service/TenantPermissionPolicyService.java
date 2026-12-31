@@ -189,7 +189,7 @@ public class TenantPermissionPolicyService {
   /**
    * The platform rule for every registry feature. The stored platform list may be partial (dev
    * carried only {@code caseHandoverEnabled}, #254); the missing features take the same default the
-   * platform read uses: the legacy toggle mapping, else SUGGESTED/on.
+   * platform read uses: the legacy toggle mapping, else the feature default as SUGGESTED.
    */
   private Map<String, PolicyValue<Boolean>> platformPolicies(TenantAdminControls platform) {
     return LegacyPermissionPolicyMapper.complete(
