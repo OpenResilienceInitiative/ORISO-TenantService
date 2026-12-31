@@ -100,7 +100,7 @@ public class TenantAdminControlsService {
             .orElseGet(this::createDefaultControlsSettings);
     // before the explicit keys are computed: a page opened before the default changed sends the old
     // "on" for the AI image check, and that is no decision
-    dropUndecidedMediaAiScanFamily(controlsSettings);
+    resetUndecidedMediaAiScanFamily(controlsSettings);
     if (existingSettings != null) {
       controlsSettings.setExplicitPermissionPolicyKeys(
           explicitPolicyKeys(existingSettings, controlsSettings.getPermissionPolicies()));
@@ -587,8 +587,8 @@ public class TenantAdminControlsService {
       settings.setUnreadablePermissionPolicies(
           LenientPolicyValueMapDeserializer.unreadableEntries(
               STORED_TREE_READER.readTree(controlsJson).get("permissionPolicies")));
-      dropUndecidedMediaAiScanFamily(settings);
-      dropEchoedMediaAiScanDefaults(settings);
+      resetUndecidedMediaAiScanFamily(settings);
+      resetEchoedMediaAiScanDefaults(settings);
       hydrateCanonicalPolicies(settings);
       return settings;
     } catch (JsonProcessingException exception) {
@@ -600,13 +600,20 @@ public class TenantAdminControlsService {
       new PolicyValue<>(true, com.vi.tenantservice.api.policy.PermissionPolicyMode.SUGGESTED);
 
   /**
+   * What an undecided entry becomes. It is replaced, never removed: a missing entry is refilled
+   * from the legacy toggles, which could make the check mandatory or lock it off.
+   */
+  private static final PolicyValue<Boolean> UNDECIDED_MEDIA_AI_SCAN =
+      new PolicyValue<>(false, com.vi.tenantservice.api.policy.PermissionPolicyMode.SUGGESTED);
+
+  /**
    * The rule of migration 0055 for the platform row. The Admin panel has no control for the family
    * switch, so "on, suggested" there proves that the whole map carries the former default. Then
-   * every "on, suggested" of the family goes, also where it is marked explicit: a page opened
-   * before the default changed saves exactly that. Never drop only the family switch, or the chat
-   * types would read as chosen. Off and required (ENFORCED) values stay.
+   * every "on, suggested" of the family becomes "off, suggested", also where it is marked explicit:
+   * a page opened before the default changed saves exactly that. Never reset only the family
+   * switch, or the chat types would read as chosen. Off and required (ENFORCED) values stay.
    */
-  private static void dropUndecidedMediaAiScanFamily(TenantAdminControlsSettings settings) {
+  private static void resetUndecidedMediaAiScanFamily(TenantAdminControlsSettings settings) {
     Map<String, PolicyValue<Boolean>> policies = settings.getPermissionPolicies();
     if (policies == null
         || !FORMER_MEDIA_AI_SCAN_DEFAULT.equals(
@@ -620,7 +627,7 @@ public class TenantAdminControlsService {
             : new LinkedHashSet<>(settings.getExplicitPermissionPolicyKeys());
     for (PermissionFeature feature : PermissionFeature.values()) {
       if (feature.isMediaAiScan()
-          && chosen.remove(feature.apiKey(), FORMER_MEDIA_AI_SCAN_DEFAULT)
+          && chosen.replace(feature.apiKey(), FORMER_MEDIA_AI_SCAN_DEFAULT, UNDECIDED_MEDIA_AI_SCAN)
           && explicitKeys != null) {
         explicitKeys.remove(feature.apiKey());
       }
@@ -632,11 +639,11 @@ public class TenantAdminControlsService {
   /**
    * The AI image check used to default to on, and the Admin panel PUTs the whole policy map on
    * every click. So any platform save stored "on, suggested" for the check without anybody choosing
-   * it. Such an entry is read as not stored and takes today's default, off. An entry the platform
-   * admin really changed is marked in {@code explicitPermissionPolicyKeys} and stays, and so does a
-   * requirement (ENFORCED), which was never a default (ORISO-Frontend#2976, ADR-019).
+   * it. Such an entry is read as "off, suggested". An entry the platform admin really changed is
+   * marked in {@code explicitPermissionPolicyKeys} and stays, and so does a requirement (ENFORCED),
+   * which was never a default (ORISO-Frontend#2976, ADR-019).
    */
-  private static void dropEchoedMediaAiScanDefaults(TenantAdminControlsSettings settings) {
+  private static void resetEchoedMediaAiScanDefaults(TenantAdminControlsSettings settings) {
     Map<String, PolicyValue<Boolean>> stored = settings.getPermissionPolicies();
     if (stored == null) {
       return;
@@ -648,7 +655,7 @@ public class TenantAdminControlsService {
     var chosen = new LinkedHashMap<>(stored);
     for (PermissionFeature feature : PermissionFeature.values()) {
       if (feature.isMediaAiScan() && !explicitKeys.contains(feature.apiKey())) {
-        chosen.remove(feature.apiKey(), FORMER_MEDIA_AI_SCAN_DEFAULT);
+        chosen.replace(feature.apiKey(), FORMER_MEDIA_AI_SCAN_DEFAULT, UNDECIDED_MEDIA_AI_SCAN);
       }
     }
     settings.setPermissionPolicies(chosen);

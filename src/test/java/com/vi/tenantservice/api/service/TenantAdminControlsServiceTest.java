@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -31,6 +32,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -293,6 +296,35 @@ class TenantAdminControlsServiceTest {
                     + "\"featureMediaAiScanOneOnOneChatsEnabled\":"
                     + "{\"value\":true,\"mode\":\"SUGGESTED\"}}}"))
         .isEqualTo(new PolicyValue<>(false, PermissionPolicyMode.SUGGESTED));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "\"enforcedPermissionToggles\":{\"mediaAiScanOneOnOneChats\":true}",
+        "\"allowedPermissionToggles\":{\"mediaAiScanOneOnOneChats\":false}"
+      })
+  void getControls_Should_notRefillAnUndecidedAiImageCheckFromTheLegacyToggles(String toggles) {
+    String on = ":{\"value\":true,\"mode\":\"SUGGESTED\"}";
+    String oneOnOne = "\"featureMediaAiScanOneOnOneChatsEnabled\"" + on;
+    var off = new PolicyValue<>(false, PermissionPolicyMode.SUGGESTED);
+
+    // the whole family from an old page, marked explicit
+    assertThat(
+            servedAiImageCheck(
+                "{\"explicitPermissionPolicyKeys\":[\"featureMediaAiScanEnabled\","
+                    + "\"featureMediaAiScanOneOnOneChatsEnabled\"],"
+                    + toggles
+                    + ",\"permissionPolicies\":{\"featureMediaAiScanEnabled\""
+                    + on
+                    + ","
+                    + oneOnOne
+                    + "}}"))
+        .isEqualTo(off);
+    clearInvocations(tenantConverter);
+    // a single echo that nobody marked
+    assertThat(servedAiImageCheck("{" + toggles + ",\"permissionPolicies\":{" + oneOnOne + "}}"))
+        .isEqualTo(off);
   }
 
   @Test
