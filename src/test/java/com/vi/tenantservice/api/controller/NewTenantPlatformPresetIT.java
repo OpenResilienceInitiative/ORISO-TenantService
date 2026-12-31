@@ -28,7 +28,9 @@ import com.vi.tenantservice.api.tenant.SubdomainExtractor;
 import com.vi.tenantservice.api.tenant.TenantResolverService;
 import com.vi.tenantservice.api.util.MultilingualTenantTestDataBuilder;
 import com.vi.tenantservice.config.security.AuthorisationService;
+import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -343,17 +345,16 @@ class NewTenantPlatformPresetIT {
 
   @Test
   void newTenant_should_followExplicitPlatformPolicyOn_forAMediaFeature() throws Exception {
-    // the platform admin switches AI scan off and on again, as the Admin panel does per click
+    // the switch of one chat type, as the Admin panel sends it per click
     savePlatformPolicies(
-        "{\"featureMediaAiScanEnabled\":{\"value\":false,\"mode\":\"SUGGESTED\"}}");
-    savePlatformPolicies("{\"featureMediaAiScanEnabled\":{\"value\":true,\"mode\":\"SUGGESTED\"}}");
+        "{\"featureMediaAiScanGroupChatsEnabled\":{\"value\":true,\"mode\":\"SUGGESTED\"}}");
 
     String newTenant = createTenant("aiscanon");
 
     mvc.perform(get(newTenant))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.settings.featureMediaAiScanEnabled", is(true)))
-        .andExpect(jsonPath("$.settings.featureMediaAiScanGroupChatsEnabled", is(false)));
+        .andExpect(jsonPath("$.settings.featureMediaAiScanEnabled", is(false)))
+        .andExpect(jsonPath("$.settings.featureMediaAiScanGroupChatsEnabled", is(true)));
   }
 
   @Test
@@ -413,6 +414,43 @@ class NewTenantPlatformPresetIT {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.settings.featureMediaAiScanEnabled", is(false)))
         .andExpect(jsonPath("$.settings.featureGroupChatV2Enabled", is(true)));
+  }
+
+  @Test
+  void aiImageCheck_should_stayOffAndSwitchable_afterASaveFromAPageOpenedBeforeTheDefaultChanged()
+      throws Exception {
+    List<String> family =
+        List.of(
+            "featureMediaAiScanEnabled",
+            "featureMediaAiScanAnonymousChatsEnabled",
+            "featureMediaAiScanOneOnOneChatsEnabled",
+            "featureMediaAiScanGroupChatsEnabled",
+            "featureMediaAiScanSupervisionChatsEnabled",
+            "featureMediaAiScanTeamDiscussionsEnabled");
+    // The old page still holds "on, suggested" for the whole family and PUTs its whole map.
+    String oldPage =
+        family.stream()
+            .map(key -> "\"" + key + "\":{\"value\":true,\"mode\":\"SUGGESTED\"}")
+            .collect(Collectors.joining(","));
+    savePlatformPolicies("{" + oldPage + "}");
+
+    for (String key : family) {
+      mvc.perform(get(PLATFORM_CONTROLS).with(authentication(platformAdmin())))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.permissionPolicies." + key + ".value", is(false)));
+    }
+
+    // The reloaded page switches one chat type on: that is a decision and sticks.
+    savePlatformPolicies(
+        "{\"featureMediaAiScanEnabled\":{\"value\":false,\"mode\":\"SUGGESTED\"},"
+            + "\"featureMediaAiScanGroupChatsEnabled\":{\"value\":true,\"mode\":\"SUGGESTED\"}}");
+    String newTenant = createTenant("aiscanoldpage");
+
+    mvc.perform(get(newTenant))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.settings.featureMediaAiScanEnabled", is(false)))
+        .andExpect(jsonPath("$.settings.featureMediaAiScanOneOnOneChatsEnabled", is(false)))
+        .andExpect(jsonPath("$.settings.featureMediaAiScanGroupChatsEnabled", is(true)));
   }
 
   @Test

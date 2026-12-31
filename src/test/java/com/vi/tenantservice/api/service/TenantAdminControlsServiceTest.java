@@ -283,6 +283,19 @@ class TenantAdminControlsServiceTest {
   }
 
   @Test
+  void getControls_Should_serveTheAiImageCheckAsOff_When_anOldPageStoredTheFamilyAsExplicit() {
+    assertThat(
+            servedAiImageCheck(
+                "{\"explicitPermissionPolicyKeys\":[\"featureMediaAiScanEnabled\","
+                    + "\"featureMediaAiScanOneOnOneChatsEnabled\"],"
+                    + "\"permissionPolicies\":{\"featureMediaAiScanEnabled\":"
+                    + "{\"value\":true,\"mode\":\"SUGGESTED\"},"
+                    + "\"featureMediaAiScanOneOnOneChatsEnabled\":"
+                    + "{\"value\":true,\"mode\":\"SUGGESTED\"}}}"))
+        .isEqualTo(new PolicyValue<>(false, PermissionPolicyMode.SUGGESTED));
+  }
+
+  @Test
   void getControls_Should_keepARequiredAiImageCheck_When_theRowPredatesTheExplicitMarker() {
     assertThat(
             servedAiImageCheck(

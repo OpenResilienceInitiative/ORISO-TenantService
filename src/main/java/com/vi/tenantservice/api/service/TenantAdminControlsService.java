@@ -98,6 +98,9 @@ public class TenantAdminControlsService {
         existingEntity
             .map(entity -> parseControlsSettings(entity.getControls()))
             .orElseGet(this::createDefaultControlsSettings);
+    // before the explicit keys are computed: a page opened before the default changed sends the old
+    // "on" for the AI image check, and that is no decision
+    dropUndecidedMediaAiScanFamily(controlsSettings);
     if (existingSettings != null) {
       controlsSettings.setExplicitPermissionPolicyKeys(
           explicitPolicyKeys(existingSettings, controlsSettings.getPermissionPolicies()));
@@ -584,12 +587,46 @@ public class TenantAdminControlsService {
       settings.setUnreadablePermissionPolicies(
           LenientPolicyValueMapDeserializer.unreadableEntries(
               STORED_TREE_READER.readTree(controlsJson).get("permissionPolicies")));
+      dropUndecidedMediaAiScanFamily(settings);
       dropEchoedMediaAiScanDefaults(settings);
       hydrateCanonicalPolicies(settings);
       return settings;
     } catch (JsonProcessingException exception) {
       throw new RuntimeJsonMappingException(exception.getMessage());
     }
+  }
+
+  private static final PolicyValue<Boolean> FORMER_MEDIA_AI_SCAN_DEFAULT =
+      new PolicyValue<>(true, com.vi.tenantservice.api.policy.PermissionPolicyMode.SUGGESTED);
+
+  /**
+   * The rule of migration 0055 for the platform row. The Admin panel has no control for the family
+   * switch, so "on, suggested" there proves that the whole map carries the former default. Then
+   * every "on, suggested" of the family goes, also where it is marked explicit: a page opened
+   * before the default changed saves exactly that. Never drop only the family switch, or the chat
+   * types would read as chosen. Off and required (ENFORCED) values stay.
+   */
+  private static void dropUndecidedMediaAiScanFamily(TenantAdminControlsSettings settings) {
+    Map<String, PolicyValue<Boolean>> policies = settings.getPermissionPolicies();
+    if (policies == null
+        || !FORMER_MEDIA_AI_SCAN_DEFAULT.equals(
+            policies.get(PermissionFeature.MEDIA_AI_SCAN.apiKey()))) {
+      return;
+    }
+    var chosen = new LinkedHashMap<>(policies);
+    Set<String> explicitKeys =
+        settings.getExplicitPermissionPolicyKeys() == null
+            ? null
+            : new LinkedHashSet<>(settings.getExplicitPermissionPolicyKeys());
+    for (PermissionFeature feature : PermissionFeature.values()) {
+      if (feature.isMediaAiScan()
+          && chosen.remove(feature.apiKey(), FORMER_MEDIA_AI_SCAN_DEFAULT)
+          && explicitKeys != null) {
+        explicitKeys.remove(feature.apiKey());
+      }
+    }
+    settings.setPermissionPolicies(chosen);
+    settings.setExplicitPermissionPolicyKeys(explicitKeys);
   }
 
   /**
@@ -608,12 +645,10 @@ public class TenantAdminControlsService {
         settings.getExplicitPermissionPolicyKeys() == null
             ? Set.of()
             : settings.getExplicitPermissionPolicyKeys();
-    var formerDefault =
-        new PolicyValue<>(true, com.vi.tenantservice.api.policy.PermissionPolicyMode.SUGGESTED);
     var chosen = new LinkedHashMap<>(stored);
     for (PermissionFeature feature : PermissionFeature.values()) {
       if (feature.isMediaAiScan() && !explicitKeys.contains(feature.apiKey())) {
-        chosen.remove(feature.apiKey(), formerDefault);
+        chosen.remove(feature.apiKey(), FORMER_MEDIA_AI_SCAN_DEFAULT);
       }
     }
     settings.setPermissionPolicies(chosen);
