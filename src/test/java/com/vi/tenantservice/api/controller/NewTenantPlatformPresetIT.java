@@ -34,6 +34,8 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -451,6 +453,75 @@ class NewTenantPlatformPresetIT {
         .andExpect(jsonPath("$.settings.featureMediaAiScanEnabled", is(false)))
         .andExpect(jsonPath("$.settings.featureMediaAiScanOneOnOneChatsEnabled", is(false)))
         .andExpect(jsonPath("$.settings.featureMediaAiScanGroupChatsEnabled", is(true)));
+  }
+
+  private static final List<String> AI_IMAGE_CHECK_CHAT_TYPES =
+      List.of(
+          "featureMediaAiScanAnonymousChatsEnabled",
+          "featureMediaAiScanOneOnOneChatsEnabled",
+          "featureMediaAiScanGroupChatsEnabled",
+          "featureMediaAiScanSupervisionChatsEnabled",
+          "featureMediaAiScanTeamDiscussionsEnabled");
+
+  /** Saves the whole AI image check as the Admin panel does, with the given chat types on. */
+  private void saveAiImageCheck(String familySwitch, List<String> chatTypesOn) throws Exception {
+    savePlatformPolicies(
+        AI_IMAGE_CHECK_CHAT_TYPES.stream()
+            .map(
+                key ->
+                    "\"%s\":{\"value\":%s,\"mode\":\"SUGGESTED\"}"
+                        .formatted(key, chatTypesOn.contains(key)))
+            .collect(Collectors.joining(",", "{" + familySwitch, "}")));
+  }
+
+  /** Reloads the platform page and creates a Träger: exactly these chat types may be on. */
+  private void assertAiImageCheckOnOnlyFor(List<String> chatTypesOn, String subdomain)
+      throws Exception {
+    String newTenant = createTenant(subdomain);
+    for (String key : AI_IMAGE_CHECK_CHAT_TYPES) {
+      boolean on = chatTypesOn.contains(key);
+      mvc.perform(get(PLATFORM_CONTROLS).with(authentication(platformAdmin())))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.permissionPolicies." + key + ".value", is(on)));
+      mvc.perform(get(newTenant))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.settings." + key, is(on)));
+    }
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "aistaleoff | '\"featureMediaAiScanEnabled\":{\"value\":false,\"mode\":\"SUGGESTED\"},'",
+        "aistaleforbidden | '\"featureMediaAiScanEnabled\":{\"value\":false,\"mode\":\"ENFORCED\"},'",
+        "aistalemissing | ''"
+      })
+  void aiImageCheck_should_stayOff_afterAStaleSaveWithTheFamilySwitchOff(
+      String subdomain, String familySwitch) throws Exception {
+    saveAiImageCheck(familySwitch, AI_IMAGE_CHECK_CHAT_TYPES);
+
+    assertAiImageCheckOnOnlyFor(List.of(), subdomain);
+  }
+
+  @Test
+  void aiImageCheck_should_keepOnlyTheChosenChatType_whenAStaleSaveFollows() throws Exception {
+    List<String> chosen = List.of("featureMediaAiScanGroupChatsEnabled");
+    saveAiImageCheck("", chosen);
+    assertAiImageCheckOnOnlyFor(chosen, "aisinglechoice");
+
+    saveAiImageCheck("", AI_IMAGE_CHECK_CHAT_TYPES);
+    assertAiImageCheckOnOnlyFor(chosen, "aisinglethenstale");
+  }
+
+  @Test
+  void aiImageCheck_should_beOnForAllChatTypes_whenEachWasSwitchedOnByItsOwnSave()
+      throws Exception {
+    for (int count = 1; count <= AI_IMAGE_CHECK_CHAT_TYPES.size(); count++) {
+      saveAiImageCheck("", AI_IMAGE_CHECK_CHAT_TYPES.subList(0, count));
+    }
+
+    assertAiImageCheckOnOnlyFor(AI_IMAGE_CHECK_CHAT_TYPES, "aiallchosen");
   }
 
   @Test

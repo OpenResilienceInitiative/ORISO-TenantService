@@ -101,6 +101,7 @@ public class TenantAdminControlsService {
     // before the explicit keys are computed: a page opened before the default changed sends the old
     // "on" for the AI image check, and that is no decision
     resetUndecidedMediaAiScanFamily(controlsSettings);
+    keepMediaAiScanChatTypesFromStaleSave(existingSettings, controlsSettings);
     if (existingSettings != null) {
       controlsSettings.setExplicitPermissionPolicyKeys(
           explicitPolicyKeys(existingSettings, controlsSettings.getPermissionPolicies()));
@@ -634,6 +635,41 @@ public class TenantAdminControlsService {
     }
     settings.setPermissionPolicies(chosen);
     settings.setExplicitPermissionPolicyKeys(explicitKeys);
+  }
+
+  /**
+   * The same stale page where the family switch is off or missing: it sends the chat types with the
+   * former default "on, suggested" although the server serves them as off. The Admin panel saves
+   * one switch per click, so a save that turns on more than one chat type at once is such an echo:
+   * those keep the value the server has. One newly switched on chat type is a decision. The
+   * trade-off: a client that switches on several chat types on purpose must save them one by one.
+   */
+  private static void keepMediaAiScanChatTypesFromStaleSave(
+      TenantAdminControlsSettings existing, TenantAdminControlsSettings requested) {
+    Map<String, PolicyValue<Boolean>> policies = requested.getPermissionPolicies();
+    if (policies == null) {
+      return;
+    }
+    Map<String, PolicyValue<Boolean>> served =
+        existing == null || existing.getPermissionPolicies() == null
+            ? Map.of()
+            : existing.getPermissionPolicies();
+    Map<String, PolicyValue<Boolean>> kept = new LinkedHashMap<>();
+    for (PermissionFeature feature : PermissionFeature.values()) {
+      String key = feature.apiKey();
+      PolicyValue<Boolean> current = served.getOrDefault(key, UNDECIDED_MEDIA_AI_SCAN);
+      if (feature.isMediaAiScan()
+          && feature != PermissionFeature.MEDIA_AI_SCAN
+          && FORMER_MEDIA_AI_SCAN_DEFAULT.equals(policies.get(key))
+          && !Boolean.TRUE.equals(current.value())) {
+        kept.put(key, current);
+      }
+    }
+    if (kept.size() > 1) {
+      var chosen = new LinkedHashMap<>(policies);
+      chosen.putAll(kept);
+      requested.setPermissionPolicies(chosen);
+    }
   }
 
   /**

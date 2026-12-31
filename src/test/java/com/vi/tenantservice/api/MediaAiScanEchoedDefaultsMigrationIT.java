@@ -28,6 +28,13 @@ class MediaAiScanEchoedDefaultsMigrationIT {
   private static final String GROUP = "featureMediaAiScanGroupChatsEnabled";
   private static final String TEAM = "featureMediaAiScanTeamDiscussionsEnabled";
   private static final String VIDEO = "featureVideoCallsEnabled";
+  private static final List<String> CHAT_TYPES =
+      List.of(
+          "featureMediaAiScanAnonymousChatsEnabled",
+          "featureMediaAiScanOneOnOneChatsEnabled",
+          "featureMediaAiScanGroupChatsEnabled",
+          "featureMediaAiScanSupervisionChatsEnabled",
+          "featureMediaAiScanTeamDiscussionsEnabled");
   private static final String ON = "{\"value\":true,\"mode\":\"SUGGESTED\"}";
   private static final String OFF = "{\"value\":false,\"mode\":\"SUGGESTED\"}";
   private static final String REQUIRED = "{\"value\":true,\"mode\":\"ENFORCED\"}";
@@ -53,6 +60,18 @@ class MediaAiScanEchoedDefaultsMigrationIT {
         policies(jdbc, 2, "{'%s':%s}".formatted(ONE_ON_ONE, ON));
         settings(jdbc, 1, "{'%s':true,'%s':true,'%s':true}".formatted(MASTER, ONE_ON_ONE, VIDEO));
         settings(jdbc, 2, "{'%s':false,'%s':true}".formatted(MASTER, ONE_ON_ONE));
+        // 10-14: per chat type, an echoed "on"; 20-24 and 30-34: "off" and "required" beside the
+        // same echo; 40-44: the chat type alone, which is a choice
+        for (int type = 0; type < CHAT_TYPES.size(); type++) {
+          String key = CHAT_TYPES.get(type);
+          policies(jdbc, 10 + type, "{'%s':%s,'%s':%s}".formatted(MASTER, ON, key, ON));
+          policies(jdbc, 20 + type, "{'%s':%s,'%s':%s}".formatted(MASTER, ON, key, OFF));
+          policies(jdbc, 30 + type, "{'%s':%s,'%s':%s}".formatted(MASTER, ON, key, REQUIRED));
+          policies(jdbc, 40 + type, "{'%s':%s,'%s':%s}".formatted(MASTER, OFF, key, ON));
+          settings(jdbc, 10 + type, "{'%s':true,'%s':true}".formatted(MASTER, key));
+          settings(jdbc, 20 + type, "{'%s':true,'%s':false}".formatted(MASTER, key));
+          settings(jdbc, 40 + type, "{'%s':false,'%s':true}".formatted(MASTER, key));
+        }
         jdbc.update("INSERT INTO tenant VALUES (3, ?)", "{'feature.legacy': 'true'}");
         jdbc.update("INSERT INTO tenant VALUES (4, NULL)");
 
@@ -76,6 +95,23 @@ class MediaAiScanEchoedDefaultsMigrationIT {
         assertThat(echoedSettings.get(ONE_ON_ONE).booleanValue()).isFalse();
         assertThat(echoedSettings.get(VIDEO).booleanValue()).isTrue();
         assertThat(json(jdbc, "tenant", "settings", 2).get(ONE_ON_ONE).booleanValue()).isTrue();
+        for (int type = 0; type < CHAT_TYPES.size(); type++) {
+          String key = CHAT_TYPES.get(type);
+          var mapper = new ObjectMapper();
+          assertThat(json(jdbc, "tenant_permission_policy", "policies", 10 + type))
+              .as(key)
+              .isEmpty();
+          assertThat(json(jdbc, "tenant_permission_policy", "policies", 20 + type))
+              .isEqualTo(mapper.readTree("{\"%s\":%s}".formatted(key, OFF)));
+          assertThat(json(jdbc, "tenant_permission_policy", "policies", 30 + type))
+              .isEqualTo(mapper.readTree("{\"%s\":%s}".formatted(key, REQUIRED)));
+          assertThat(json(jdbc, "tenant_permission_policy", "policies", 40 + type).get(key))
+              .isEqualTo(mapper.readTree(ON));
+          var allOff = mapper.readTree("{\"%s\":false,\"%s\":false}".formatted(MASTER, key));
+          assertThat(json(jdbc, "tenant", "settings", 10 + type)).as(key).isEqualTo(allOff);
+          assertThat(json(jdbc, "tenant", "settings", 20 + type)).as(key).isEqualTo(allOff);
+          assertThat(json(jdbc, "tenant", "settings", 40 + type).get(key).booleanValue()).isTrue();
+        }
         assertThat(jdbc.queryForObject("SELECT settings FROM tenant WHERE id = 3", String.class))
             .isEqualTo("{'feature.legacy': 'true'}");
       }
