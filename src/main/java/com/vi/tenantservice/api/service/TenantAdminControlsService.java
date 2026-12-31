@@ -584,11 +584,39 @@ public class TenantAdminControlsService {
       settings.setUnreadablePermissionPolicies(
           LenientPolicyValueMapDeserializer.unreadableEntries(
               STORED_TREE_READER.readTree(controlsJson).get("permissionPolicies")));
+      dropEchoedMediaAiScanDefaults(settings);
       hydrateCanonicalPolicies(settings);
       return settings;
     } catch (JsonProcessingException exception) {
       throw new RuntimeJsonMappingException(exception.getMessage());
     }
+  }
+
+  /**
+   * The AI image check used to default to on, and the Admin panel PUTs the whole policy map on
+   * every click. So any platform save stored "on, suggested" for the check without anybody choosing
+   * it. Such an entry is read as not stored and takes today's default, off. An entry the platform
+   * admin really changed is marked in {@code explicitPermissionPolicyKeys} and stays, and so does a
+   * requirement (ENFORCED), which was never a default (ORISO-Frontend#2976, ADR-019).
+   */
+  private static void dropEchoedMediaAiScanDefaults(TenantAdminControlsSettings settings) {
+    Map<String, PolicyValue<Boolean>> stored = settings.getPermissionPolicies();
+    if (stored == null) {
+      return;
+    }
+    Set<String> explicitKeys =
+        settings.getExplicitPermissionPolicyKeys() == null
+            ? Set.of()
+            : settings.getExplicitPermissionPolicyKeys();
+    var formerDefault =
+        new PolicyValue<>(true, com.vi.tenantservice.api.policy.PermissionPolicyMode.SUGGESTED);
+    var chosen = new LinkedHashMap<>(stored);
+    for (PermissionFeature feature : PermissionFeature.values()) {
+      if (feature.isMediaAiScan() && !explicitKeys.contains(feature.apiKey())) {
+        chosen.remove(feature.apiKey(), formerDefault);
+      }
+    }
+    settings.setPermissionPolicies(chosen);
   }
 
   private static final String SESSION_POLICY_KEY = "sessionPolicySettings";

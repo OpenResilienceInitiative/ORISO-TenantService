@@ -136,10 +136,26 @@ public enum PermissionFeature {
   public boolean defaultValue() {
     // ADR-041: a live-chat guest uses the generated name unless typing is explicitly enabled.
     // ORISO-Frontend#2491: the team chat is archived at accept unless a policy says otherwise.
-    return this != ASKER_EMAIL_LIVE_CHAT
+    // ORISO-Frontend#2976, ADR-019: the AI image check sends pictures to an external provider.
+    return !isMediaAiScan()
+        && this != ASKER_EMAIL_LIVE_CHAT
         && this != ASKER_DISPLAY_NAME_LIVE_CHAT
         && this != TEAM_DISCUSSION_AFTER_ACCEPT
         && this != MULTIPLE_SUPERVISORS;
+  }
+
+  /** The AI image check: its master switch and the switch of every chat type. */
+  public boolean isMediaAiScan() {
+    return switch (this) {
+      case MEDIA_AI_SCAN,
+              MEDIA_AI_SCAN_ANONYMOUS_CHATS,
+              MEDIA_AI_SCAN_ONE_ON_ONE_CHATS,
+              MEDIA_AI_SCAN_GROUP_CHATS,
+              MEDIA_AI_SCAN_SUPERVISION_CHATS,
+              MEDIA_AI_SCAN_TEAM_DISCUSSIONS ->
+          true;
+      default -> false;
+    };
   }
 
   public String apiKey() {

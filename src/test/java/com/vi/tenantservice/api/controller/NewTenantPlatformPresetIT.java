@@ -390,12 +390,13 @@ class NewTenantPlatformPresetIT {
   void newTenant_should_notTreatThePolicyMapEchoedBackByTheAdminPanel_asExplicit()
       throws Exception {
     // The Admin panel PUTs the whole map it received from GET, including entries the platform
-    // derived from the legacy toggles (AI scan shows up as "on, suggested" there). Only what the
+    // derived from the legacy toggles (inline display shows up as "on, suggested" there and AI
+    // scan as "off, suggested"). Only what the
     // platform admin actually changed counts as the preset.
     String controls =
         mvc.perform(get(PLATFORM_CONTROLS).with(authentication(platformAdmin())))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.permissionPolicies.featureMediaAiScanEnabled.value", is(true)))
+            .andExpect(jsonPath("$.permissionPolicies.featureMediaAiScanEnabled.value", is(false)))
             .andReturn()
             .getResponse()
             .getContentAsString();

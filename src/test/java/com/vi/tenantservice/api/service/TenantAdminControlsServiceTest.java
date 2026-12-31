@@ -249,6 +249,48 @@ class TenantAdminControlsServiceTest {
         .isEqualTo(new PolicyValue<>(false, PermissionPolicyMode.ENFORCED));
   }
 
+  /** What the platform serves for the AI image check of one chat type (ORISO-Frontend#2976). */
+  private PolicyValue<Boolean> servedAiImageCheck(String controlsJson) {
+    givenStoredControlsJson(controlsJson);
+
+    tenantAdminControlsService.getControls();
+
+    ArgumentCaptor<TenantAdminControlsSettings> captor =
+        ArgumentCaptor.forClass(TenantAdminControlsSettings.class);
+    verify(tenantConverter).toTenantAdminControls(captor.capture());
+    return captor.getValue().getPermissionPolicies().get("featureMediaAiScanOneOnOneChatsEnabled");
+  }
+
+  @Test
+  void getControls_Should_serveTheAiImageCheckAsOff_When_theOldDefaultWasOnlyEchoedBack() {
+    // The Admin panel PUTs the whole map on every click, so the former default "on" is stored.
+    assertThat(
+            servedAiImageCheck(
+                "{\"explicitPermissionPolicyKeys\":[\"featureVideoCallsEnabled\"],"
+                    + "\"permissionPolicies\":{\"featureMediaAiScanOneOnOneChatsEnabled\":"
+                    + "{\"value\":true,\"mode\":\"SUGGESTED\"}}}"))
+        .isEqualTo(new PolicyValue<>(false, PermissionPolicyMode.SUGGESTED));
+  }
+
+  @Test
+  void getControls_Should_keepTheAiImageCheckOn_When_thePlatformAdminSwitchedItOn() {
+    assertThat(
+            servedAiImageCheck(
+                "{\"explicitPermissionPolicyKeys\":[\"featureMediaAiScanOneOnOneChatsEnabled\"],"
+                    + "\"permissionPolicies\":{\"featureMediaAiScanOneOnOneChatsEnabled\":"
+                    + "{\"value\":true,\"mode\":\"SUGGESTED\"}}}"))
+        .isEqualTo(new PolicyValue<>(true, PermissionPolicyMode.SUGGESTED));
+  }
+
+  @Test
+  void getControls_Should_keepARequiredAiImageCheck_When_theRowPredatesTheExplicitMarker() {
+    assertThat(
+            servedAiImageCheck(
+                "{\"permissionPolicies\":{\"featureMediaAiScanOneOnOneChatsEnabled\":"
+                    + "{\"value\":true,\"mode\":\"ENFORCED\"}}}"))
+        .isEqualTo(new PolicyValue<>(true, PermissionPolicyMode.ENFORCED));
+  }
+
   @Test
   void getTranslationApiKeys_Should_returnEmptyMap_When_noKeysStored() {
     givenStoredControlsJson("{\"permissionsPageEnabled\":true}");

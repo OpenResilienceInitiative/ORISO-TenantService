@@ -84,6 +84,35 @@ class PermissionFeatureRegistryTest {
         });
   }
 
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(
+      strings = {
+        "featureMediaAiScanEnabled",
+        "featureMediaAiScanAnonymousChatsEnabled",
+        "featureMediaAiScanOneOnOneChatsEnabled",
+        "featureMediaAiScanGroupChatsEnabled",
+        "featureMediaAiScanSupervisionChatsEnabled",
+        "featureMediaAiScanTeamDiscussionsEnabled"
+      })
+  void registry_shouldKeepTheAiImageCheckOffByDefault(String key) {
+    // ORISO-Frontend#2976, ADR-019: pictures go to an external provider only after a decision.
+    var feature = PermissionFeature.byApiKey(key).orElseThrow();
+    assertThat(feature.isMediaAiScan()).isTrue();
+    assertThat(feature.defaultValue()).isFalse();
+    assertThat(LegacyPermissionPolicyMapper.complete(Map.of(), null, null))
+        .containsEntry(key, new PolicyValue<>(false, PermissionPolicyMode.SUGGESTED));
+  }
+
+  @Test
+  void registry_shouldTreatEveryAiScanKeyAsAiImageCheck() {
+    // a new chat type must not bring the "on" default back
+    assertThat(
+            Arrays.stream(PermissionFeature.values())
+                .filter(feature -> feature.apiKey().startsWith("featureMediaAiScan"))
+                .filter(feature -> !feature.isMediaAiScan()))
+        .isEmpty();
+  }
+
   @Test
   void registry_shouldKeepTheTeamChatAfterAcceptOffByDefault() {
     // ORISO-Frontend#2491: today the team chat is archived at accept.

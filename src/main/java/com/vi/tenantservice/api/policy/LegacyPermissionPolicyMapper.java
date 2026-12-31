@@ -29,9 +29,10 @@ public final class LegacyPermissionPolicyMapper {
 
   /**
    * Returns a policy for every {@link PermissionFeature}: the stored entry where one exists, else
-   * the split-out feature's transition fallback (#250), else the legacy toggle mapping (feature
-   * default SUGGESTED/on). A stored list is never taken at face value (#254): a list that carries
-   * only some features must still yield a platform rule for all of them on every read.
+   * the split-out feature's transition fallback (#250), else the legacy toggle mapping ({@link
+   * PermissionFeature#defaultValue()}, SUGGESTED). A stored list is never taken at face value
+   * (#254): a list that carries only some features must still yield a platform rule for all of them
+   * on every read.
    *
    * <p>{@code allowed}/{@code enforced} accept the settings shape or the API toggle DTO; both carry
    * the same legacy toggle keys.
